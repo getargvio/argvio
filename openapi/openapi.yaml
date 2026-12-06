@@ -185,6 +185,46 @@ paths:
           $ref: "#/components/responses/InternalError"
 
 
+  /v1/traces/{trace_id}:
+    parameters:
+      - $ref: "#/components/parameters/TenantHeader"
+      - name: trace_id
+        in: path
+        required: true
+        description: The 32-character lowercase hex trace id, as listed by /v1/traces.
+        schema: { type: string, pattern: "^[0-9a-f]{32}$" }
+    get:
+      summary: One command run, as a trace
+      description: >
+        Every span recorded under the trace id (oldest first, so the command's
+        root span leads) with its attributes and resource usage, plus the log
+        events emitted during the run (invocation, help view, error, ...).
+        Bounded by data retention: raw spans are kept for 30 days, logs for 90.
+        Event bodies are present only at the `full` consent tier or above.
+      operationId: getTrace
+      responses:
+        "200":
+          description: The trace.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/TraceDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ProviderUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /v1/meta/dimensions:
     parameters:
       - $ref: "#/components/parameters/TenantHeader"
@@ -2875,7 +2915,59 @@ components:
         arch: { type: string, nullable: true }
         is_ci: { type: boolean, nullable: true }
         consent_tier: { type: string, enum: [anonymous, basic, full, optin_plus] }
+        peak_rss_bytes: { type: integer, format: int64, description: "Peak resident memory of the run; absent when the SDK could not measure it." }
+        cpu_time_ms: { type: integer, format: int64, description: "CPU time of the run; absent when the SDK could not measure it." }
       required: [time, trace_id, span_id, span_name, duration_ms, status_code, consent_tier]
+
+    TraceSpan:
+      type: object
+      description: One span of a trace, with its attributes.
+      properties:
+        span_id: { type: string }
+        parent_span_id: { type: string, nullable: true }
+        span_name: { type: string }
+        span_kind: { type: integer, description: "OTLP SpanKind: 0 unspecified, 1 internal, 2 server, 3 client, 4 producer, 5 consumer" }
+        start_time: { type: string, format: date-time }
+        end_time: { type: string, format: date-time }
+        duration_ms: { type: number }
+        status_code: { type: integer, description: "OTLP Status.code: 0 unset, 1 ok, 2 error" }
+        status_message: { type: string, nullable: true }
+        command_name: { type: string, nullable: true }
+        exit_code: { type: integer, nullable: true }
+        cli_version: { type: string, nullable: true }
+        os: { type: string, nullable: true }
+        arch: { type: string, nullable: true }
+        is_ci: { type: boolean, nullable: true }
+        consent_tier: { type: string, enum: [anonymous, basic, full, optin_plus] }
+        peak_rss_bytes: { type: integer, format: int64 }
+        cpu_time_ms: { type: integer, format: int64 }
+        scope_name: { type: string, nullable: true }
+        scope_version: { type: string, nullable: true }
+        resource_attributes: { type: object, additionalProperties: true }
+        span_attributes: { type: object, additionalProperties: true }
+      required: [span_id, span_name, span_kind, start_time, end_time, duration_ms, status_code, consent_tier, resource_attributes, span_attributes]
+
+    TraceEvent:
+      type: object
+      description: A log record emitted during a command run.
+      properties:
+        time: { type: string, format: date-time }
+        span_id: { type: string, nullable: true }
+        event_name: { type: string, example: "cli.error.raised" }
+        severity_text: { type: string, nullable: true }
+        body: { type: string, nullable: true, description: "Only at the `full` tier or above." }
+        error_fingerprint: { type: string, nullable: true }
+        consent_tier: { type: string, enum: [anonymous, basic, full, optin_plus] }
+        log_attributes: { type: object, additionalProperties: true }
+      required: [time, event_name, consent_tier, log_attributes]
+
+    TraceDetail:
+      type: object
+      properties:
+        trace_id: { type: string }
+        spans: { type: array, items: { $ref: "#/components/schemas/TraceSpan" } }
+        events: { type: array, items: { $ref: "#/components/schemas/TraceEvent" } }
+      required: [trace_id, spans, events]
 
     LatencyPoint:
       type: object
@@ -3602,6 +3694,12 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: invalid_request, message: "requested time range 8760h0m0s exceeds max_time_range_span 2160h0m0s" }
+    NotFound:
+      description: The requested object does not exist for this tenant (or has aged out of retention).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: not_found, message: "no such trace" }
     Unauthorized:
       description: >
         The credential is missing, invalid, expired or tampered with; the

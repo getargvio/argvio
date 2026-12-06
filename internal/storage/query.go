@@ -196,6 +196,9 @@ type TraceSummary struct {
 	Arch          *string   `json:"arch,omitempty"`
 	IsCI          *bool     `json:"is_ci,omitempty"`
 	ConsentTier   string    `json:"consent_tier"`
+	// PeakRSSBytes and CPUTimeMs are nil when the SDK did not report them.
+	PeakRSSBytes *int64 `json:"peak_rss_bytes,omitempty"`
+	CPUTimeMs    *int64 `json:"cpu_time_ms,omitempty"`
 }
 
 // ListTraces returns raw spans matching f, newest first, paginated. This is
@@ -232,7 +235,8 @@ func (q *QueryBuilder) ListTraces(ctx context.Context, scope TenantScope, f Filt
 
 	sql := fmt.Sprintf(`
 SELECT time, trace_id, span_id, span_name, duration_ms, status_code, status_message,
-       command_name, exit_code, cli_version, os, arch, is_ci, consent_tier
+       command_name, exit_code, cli_version, os, arch, is_ci, consent_tier,
+       peak_rss_bytes, cpu_time_ms
 FROM traces
 WHERE %s
 ORDER BY time DESC
@@ -248,7 +252,8 @@ LIMIT %s OFFSET %s`, pb.where(), limitPh, offsetPh)
 	for rows.Next() {
 		var r TraceSummary
 		if err := rows.Scan(&r.Time, &r.TraceID, &r.SpanID, &r.SpanName, &r.DurationMs, &r.StatusCode, &r.StatusMessage,
-			&r.CommandName, &r.ExitCode, &r.CLIVersion, &r.OS, &r.Arch, &r.IsCI, &r.ConsentTier); err != nil {
+			&r.CommandName, &r.ExitCode, &r.CLIVersion, &r.OS, &r.Arch, &r.IsCI, &r.ConsentTier,
+			&r.PeakRSSBytes, &r.CPUTimeMs); err != nil {
 			return nil, fmt.Errorf("storage: scan trace: %w", err)
 		}
 		out = append(out, r)
