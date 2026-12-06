@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/getargvio/argvio/internal/storage"
+	"github.com/go-chi/chi/v5"
 )
 
 // responseDataKey is the JSON envelope key every handler wraps its result
@@ -48,6 +49,46 @@ func (s *Server) handleListTraces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{responseDataKey: rows})
+}
+
+func (s *Server) handleGetTrace(w http.ResponseWriter, r *http.Request) {
+	scope, ok := scopeFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "missing tenant scope")
+		return
+	}
+	traceID := chi.URLParam(r, "trace_id")
+	if !validTraceID(traceID) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "trace_id must be 32 hex characters")
+		return
+	}
+	ctx, cancel := s.withQuery(r.Context())
+	defer cancel()
+	detail, err := s.QB.GetTrace(ctx, scope, traceID)
+	if errors.Is(err, storage.ErrTraceNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "no such trace")
+		return
+	}
+	if err != nil {
+		s.Log.Error("metricsapi: get trace failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "query failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{responseDataKey: detail})
+}
+
+// validTraceID reports whether s is an OTLP trace id as stored: 32 lowercase
+// hex characters. Checking it up front keeps arbitrary input out of the query.
+func validTraceID(s string) bool {
+	if len(s) != 32 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // Bucket granularities each rollup can serve: command stats and exit codes

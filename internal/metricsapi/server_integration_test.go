@@ -45,6 +45,10 @@ func signTestJWT(t *testing.T, secret string, tenantID uuid.UUID) string {
 	return s
 }
 
+// knownTraceID is an OTLP-shaped (32 lowercase hex) id for the first seeded
+// span, so the trace detail endpoint, which rejects anything else, can fetch it.
+const knownTraceID = "0af7651916cd43dd8448eb211c80319c"
+
 func TestMetricsAPI_EndToEnd_Live(t *testing.T) {
 	dsn := os.Getenv("ARGVIO_TEST_DSN")
 	if dsn == "" {
@@ -86,10 +90,14 @@ func TestMetricsAPI_EndToEnd_Live(t *testing.T) {
 			r, c := int64(i+1)*1_000_000, int64(i+1)
 			rss, cpu = &r, &c
 		}
+		traceID := uuid.NewString()
+		if i == 0 {
+			traceID = knownTraceID
+		}
 		rows = append(rows, storage.TraceRow{
 			PeakRSSBytes: rss, CPUTimeMs: cpu,
 			Time: now.Add(-time.Duration(i) * time.Minute), TenantID: tenantID,
-			TraceID: uuid.NewString(), SpanID: uuid.NewString(), SpanName: "cli.command.deploy",
+			TraceID: traceID, SpanID: uuid.NewString(), SpanName: "cli.command.deploy",
 			StartTime: now, EndTime: now.Add(100 * time.Millisecond), DurationMs: 100,
 			StatusCode: 1, CommandName: strp("deploy"), ExitCode: &exitCode, ConsentTier: "anonymous",
 		})
@@ -183,6 +191,41 @@ func TestMetricsAPI_EndToEnd_Live(t *testing.T) {
 		}
 		if len(body.Data) != 20 {
 			t.Fatalf("got %d traces, want 20", len(body.Data))
+		}
+	})
+
+	t.Run("trace detail returns the run's spans, and only to its tenant", func(t *testing.T) {
+		get := func(tok, id string) *http.Response {
+			req, _ := http.NewRequest("GET", ts.URL+"/v1/traces/"+id, nil)
+			req.Header.Set("Authorization", "Bearer "+tok)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { resp.Body.Close() })
+			return resp
+		}
+		resp := get(token, knownTraceID)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+		var body struct {
+			Data storage.TraceDetail `json:"data"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if body.Data.TraceID != knownTraceID || len(body.Data.Spans) != 1 || body.Data.Events == nil {
+			t.Errorf("detail = %+v, want one span and a non-null events list", body.Data)
+		}
+		if r := get(signTestJWT(t, secret, otherTenantID), knownTraceID); r.StatusCode != http.StatusNotFound {
+			t.Errorf("other tenant: status = %d, want 404", r.StatusCode)
+		}
+		if r := get(token, "not-a-trace-id"); r.StatusCode != http.StatusBadRequest {
+			t.Errorf("malformed id: status = %d, want 400", r.StatusCode)
+		}
+		if r := get(token, strings.Repeat("0", 32)); r.StatusCode != http.StatusNotFound {
+			t.Errorf("unknown id: status = %d, want 404", r.StatusCode)
 		}
 	})
 
