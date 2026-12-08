@@ -84,3 +84,20 @@ func TestFoldServiceRun(t *testing.T) {
 		t.Errorf("heartbeat-only run: %+v", r)
 	}
 }
+
+func TestFoldServiceRunSettings(t *testing.T) {
+	base := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	cfg := func(m int, settings map[string]string) ServiceRunEvent {
+		return ServiceRunEvent{SessionID: "s", Event: EventServiceConfig, At: base.Add(time.Duration(m) * time.Minute), Settings: settings}
+	}
+	r := foldServiceRun([]ServiceRunEvent{cfg(5, map[string]string{"storage": "sqlite"}), cfg(1, map[string]string{"storage": "postgres"})})
+	if r.Settings["storage"] != "sqlite" || r.SettingsAt == nil || !r.SettingsAt.Equal(base.Add(5*time.Minute)) {
+		t.Errorf("settings = %v at %v, want the latest snapshot", r.Settings, r.SettingsAt)
+	}
+
+	e, ok := ServiceRunEventFromLog(LogRow{EventName: EventServiceConfig, LogAttributes: Attrs{
+		"cli.session_id": "s", "cli.setting.tls": "on", "cli.setting.n": int64(3), "cli.install_id": "i"}})
+	if !ok || len(e.Settings) != 1 || e.Settings["tls"] != "on" {
+		t.Errorf("settings from log = %v (%v)", e.Settings, ok)
+	}
+}

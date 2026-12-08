@@ -69,3 +69,51 @@ func (s *Server) handleRuntimeSeries(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{responseDataKey: points})
 }
+
+// handleRuntimeSettings serves /v1/metrics/runtime/settings: per setting and
+// value, the runs and installs using it.
+func (s *Server) handleRuntimeSettings(w http.ResponseWriter, r *http.Request) {
+	scope, ok := scopeFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "missing tenant scope")
+		return
+	}
+	f, err := s.parseRuntimeFilters(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	ctx, cancel := s.withQuery(r.Context())
+	defer cancel()
+	settings, err := s.QB.RuntimeSettingsAdoption(ctx, scope, f)
+	if err != nil {
+		s.Log.Error("metricsapi: runtime settings failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "query failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{responseDataKey: settings})
+}
+
+// handleRuntimeMemory serves /v1/metrics/runtime/memory: RSS percentiles per
+// version and uptime band.
+func (s *Server) handleRuntimeMemory(w http.ResponseWriter, r *http.Request) {
+	scope, ok := scopeFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "missing tenant scope")
+		return
+	}
+	f, err := s.parseRuntimeFilters(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	ctx, cancel := s.withQuery(r.Context())
+	defer cancel()
+	points, err := s.QB.RuntimeMemory(ctx, scope, f)
+	if err != nil {
+		s.Log.Error("metricsapi: runtime memory failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "query failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{responseDataKey: points})
+}

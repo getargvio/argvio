@@ -2,6 +2,8 @@ package otlp
 
 import (
 	"context"
+	"sort"
+	"strings"
 
 	"github.com/getargvio/argvio/internal/storage"
 )
@@ -60,5 +62,31 @@ func (p *Pipeline) trackServiceRuns(ctx context.Context, rows []storage.LogRow) 
 	}
 	if err := p.Writer.TrackServiceRuns(ctx, events); err != nil {
 		p.Log.Error("otlp: tracking service runs failed", "error", err, "tenant_id", p.tenantUUID())
+	}
+}
+
+// maxSettingsPerEvent bounds how many cli.setting.* attributes one
+// cli.service.config event keeps, so a misbehaving product can't make one
+// run's snapshot (and every settings query) grow without bound.
+const maxSettingsPerEvent = 32
+
+// capSettings drops the settings of a cli.service.config record past the
+// first maxSettingsPerEvent in key order, so the choice is deterministic.
+func capSettings(eventName string, kept map[string]any) {
+	if eventName != storage.EventServiceConfig {
+		return
+	}
+	var keys []string
+	for k := range kept {
+		if strings.HasPrefix(k, storage.SettingPrefix) {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) <= maxSettingsPerEvent {
+		return
+	}
+	sort.Strings(keys)
+	for _, k := range keys[maxSettingsPerEvent:] {
+		delete(kept, k)
 	}
 }

@@ -23,7 +23,7 @@ const (
 // reported). Placeholders for from and to must be the first two of pb.
 func runsCTE(where string) string {
 	return fmt.Sprintf(`runs AS (
-    SELECT session_id, install_id, deployment_kind, stopped_at, stop_reason, last_seen,
+    SELECT session_id, install_id, deployment_kind, stopped_at, stop_reason, last_seen, settings,
            COALESCE(started_at, first_seen) AS run_start,
            COALESCE(stopped_at, last_seen) AS run_end,
            lost,

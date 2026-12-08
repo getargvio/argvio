@@ -2,8 +2,10 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,6 +17,10 @@ const (
 	EventServiceStarted   = "cli.service.started"
 	EventServiceHeartbeat = "cli.service.heartbeat"
 	EventServiceStopped   = "cli.service.stopped"
+	EventServiceConfig    = "cli.service.config"
+
+	// SettingPrefix starts every setting attribute (cli.setting.<key>).
+	SettingPrefix = "cli.setting."
 
 	attrSessionID         = "cli.session_id"
 	attrServiceName       = "service.name"
@@ -29,7 +35,8 @@ const (
 
 // IsServiceEvent reports whether name is one of the lifecycle events.
 func IsServiceEvent(name string) bool {
-	return name == EventServiceStarted || name == EventServiceHeartbeat || name == EventServiceStopped
+	return name == EventServiceStarted || name == EventServiceHeartbeat || name == EventServiceStopped ||
+		name == EventServiceConfig
 }
 
 // ServiceRunEvent is the part of one lifecycle log record service run
@@ -57,6 +64,10 @@ type ServiceRunEvent struct {
 	RSSBytes            *int64
 	PeakRSSBytes        *int64
 	CPUTimeMs           *int64
+
+	// Settings is the snapshot a cli.service.config event carried, keyed
+	// without the cli.setting. prefix; nil on other events.
+	Settings map[string]string
 }
 
 // ServiceRunEventFromLog extracts a ServiceRunEvent from a log row,
@@ -87,7 +98,25 @@ func ServiceRunEventFromLog(r LogRow) (ServiceRunEvent, bool) {
 		RSSBytes:            attrInt(r.LogAttributes, attrRSS),
 		PeakRSSBytes:        attrInt(r.LogAttributes, attrPeakRSS),
 		CPUTimeMs:           attrInt(r.LogAttributes, attrCPUTime),
+		Settings:            settingsOf(r),
 	}, true
+}
+
+// settingsOf reads a cli.service.config record's settings. An event with
+// none (every value dropped) is still a snapshot: an empty one.
+func settingsOf(r LogRow) map[string]string {
+	if r.EventName != EventServiceConfig {
+		return nil
+	}
+	out := map[string]string{}
+	for k, v := range r.LogAttributes {
+		if key, ok := strings.CutPrefix(k, SettingPrefix); ok {
+			if s, isStr := v.(string); isStr {
+				out[key] = s
+			}
+		}
+	}
+	return out
 }
 
 func attrString(a Attrs, k string) *string {
@@ -125,6 +154,9 @@ type serviceRun struct {
 	ExitCode            *int32
 
 	UptimeMs, RSSBytes, PeakRSSBytes, CPUTimeMs *int64
+
+	Settings   map[string]string
+	SettingsAt *time.Time
 }
 
 func maxInt(cur, v *int64) *int64 {
@@ -181,6 +213,9 @@ func foldServiceRun(events []ServiceRunEvent) serviceRun {
 			run.StoppedAt = &at
 			run.StopReason = e.StopReason
 			run.ExitCode = e.ExitCode
+		case EventServiceConfig:
+			at := e.At
+			run.Settings, run.SettingsAt = e.Settings, &at
 		}
 		run.UptimeMs = maxInt(run.UptimeMs, e.UptimeMs)
 		run.PeakRSSBytes = maxInt(run.PeakRSSBytes, maxInt(e.PeakRSSBytes, e.RSSBytes))
@@ -199,8 +234,8 @@ const upsertServiceRun = `
 INSERT INTO service_runs (tenant_id, session_id, install_id, service_name, command_name, cli_version,
                           os, arch, is_ci, deployment_kind, heartbeat_interval_ms, started_at,
                           first_seen, last_seen, stopped_at, stop_reason, exit_code, uptime_ms,
-                          rss_bytes, peak_rss_bytes, cpu_time_ms)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+                          rss_bytes, peak_rss_bytes, cpu_time_ms, settings, settings_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
 ON CONFLICT (tenant_id, session_id) DO UPDATE SET
     install_id            = COALESCE(EXCLUDED.install_id, service_runs.install_id),
     service_name          = COALESCE(EXCLUDED.service_name, service_runs.service_name),
@@ -230,7 +265,11 @@ ON CONFLICT (tenant_id, session_id) DO UPDATE SET
     last_seen             = GREATEST(service_runs.last_seen, EXCLUDED.last_seen),
     uptime_ms             = GREATEST(service_runs.uptime_ms, EXCLUDED.uptime_ms),
     peak_rss_bytes        = GREATEST(service_runs.peak_rss_bytes, EXCLUDED.peak_rss_bytes),
-    cpu_time_ms           = GREATEST(service_runs.cpu_time_ms, EXCLUDED.cpu_time_ms)`
+    cpu_time_ms           = GREATEST(service_runs.cpu_time_ms, EXCLUDED.cpu_time_ms),
+    settings              = CASE WHEN EXCLUDED.settings_at IS NOT NULL
+                                  AND (service_runs.settings_at IS NULL OR EXCLUDED.settings_at >= service_runs.settings_at)
+                                 THEN EXCLUDED.settings ELSE service_runs.settings END,
+    settings_at           = GREATEST(service_runs.settings_at, EXCLUDED.settings_at)`
 
 type serviceRunKey struct {
 	tenant  uuid.UUID
@@ -270,7 +309,7 @@ func (w *Writer) TrackServiceRuns(ctx context.Context, events []ServiceRunEvent)
 		if _, err := tx.Exec(ctx, upsertServiceRun, k.tenant, k.session, r.InstallID, r.ServiceName,
 			r.CommandName, r.Version, r.OS, r.Arch, r.IsCI, r.DeploymentKind, r.HeartbeatIntervalMs,
 			r.StartedAt, r.FirstSeen, r.LastSeen, r.StoppedAt, r.StopReason, r.ExitCode, r.UptimeMs,
-			r.RSSBytes, r.PeakRSSBytes, r.CPUTimeMs); err != nil {
+			r.RSSBytes, r.PeakRSSBytes, r.CPUTimeMs, settingsJSON(r.Settings), r.SettingsAt); err != nil {
 			return fmt.Errorf("storage: track service runs: upsert: %w", err)
 		}
 	}
@@ -289,7 +328,7 @@ SELECT tenant_id, time, event_name, cli_version, os, arch, command_name, exit_co
        resource_attributes, log_attributes
 FROM logs
 WHERE time >= $1
-  AND event_name IN ('cli.service.started', 'cli.service.heartbeat', 'cli.service.stopped')
+  AND event_name IN ('cli.service.started', 'cli.service.heartbeat', 'cli.service.stopped', 'cli.service.config')
   AND log_attributes ? 'cli.session_id'
 ORDER BY time ASC`, since)
 	if err != nil {
@@ -332,4 +371,14 @@ ORDER BY time ASC`, since)
 		return total, err
 	}
 	return total, nil
+}
+
+// settingsJSON encodes a snapshot for the settings column, nil when the
+// batch carried none.
+func settingsJSON(m map[string]string) []byte {
+	if m == nil {
+		return nil
+	}
+	b, _ := json.Marshal(m)
+	return b
 }

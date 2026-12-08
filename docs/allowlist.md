@@ -522,6 +522,44 @@ What the server does with them:
 `GET /v1/metrics/runtime` and `GET /v1/metrics/runtime/series` read the runs;
 see `openapi/openapi.yaml`.
 
+### Settings (`cli.service.config`)
+
+How a server is configured is most of how it is used. `cli.service.config` is
+a snapshot of the process's settings, sent after `cli.service.started` and
+again after each configuration reload, one `cli.setting.<key>` attribute per
+setting:
+
+```
+cli.setting.storage = postgres
+cli.setting.tls     = on
+cli.setting.auth    = oidc
+```
+
+> **Warning: settings are accepted at the `anonymous` tier.** Keys and values
+> follow the `cli.dim.*` rules (`^[a-z0-9][a-z0-9._-]*$`, 64 characters) and
+> must be chosen in the product's code: a backend name, `on`/`off`, a mode.
+> Never a path, a host, a URL, a port, a size the user typed or a secret, even
+> reduced to that format.
+
+The server drops a key or value that fails its pattern (the rest of the event
+is kept) and the settings past the first 32 in key order. The latest snapshot
+of a run is kept on its `service_runs` row; `GET /v1/metrics/runtime/settings`
+counts, per setting and value, the runs (and installs) overlapping the range
+that use it.
+
+### Memory by uptime and gauges
+
+`GET /v1/metrics/runtime/memory` compares `cli.process.rss_bytes` from
+heartbeats per version and uptime band (`<1h`, `1-6h`, `6-24h`, `1-3d`,
+`3-7d`, `>7d`): resident memory that keeps climbing from band to band in one
+version points to a leak. It reads raw heartbeat logs, so it covers the logs
+retention window at most.
+
+Other readings sampled over time (open connections, queue depth, items
+watched) need no new metric: SDKs record the current reading of each gauge at
+every heartbeat as a `cli.value` data point (see "Vendor values"), so its
+distribution, percentiles and reach come from the value queries.
+
 ## Operations (`cli.operation.duration`)
 
 > **Warning: operation names are accepted at the `anonymous` tier.** A name must
