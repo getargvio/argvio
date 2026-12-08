@@ -79,12 +79,14 @@ func (p *Pipeline) ProcessLogs(ctx context.Context, ld plog.Logs) (accepted, rej
 		}
 		p.trackInstalls(ctx, rows)
 		p.trackDiscoveries(ctx, rows)
+		p.trackServiceRuns(ctx, rows)
 	}
 	return accepted, rejected, rejectionSample, nil
 }
 
 func (p *Pipeline) buildLogRow(rec plog.LogRecord, scope pcommon.InstrumentationScope, decision consent.Decision) storage.LogRow {
 	kept := decision.KeptAttributes
+	dropImplausibleServiceAttrs(rec.EventName(), kept)
 	promo := popPromoted(kept)
 	foot := popSessionFootprint(kept)
 	fingerprint := errorFingerprint(rec.EventName(), kept)

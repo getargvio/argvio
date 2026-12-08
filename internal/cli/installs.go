@@ -28,9 +28,11 @@ func newInstallsBackfillCommand() *cobra.Command {
 		Long: `Rebuild the installs table from cli.session.started and
 cli.command.completed logs still in storage, oldest first, and the
 install_discoveries table (first use of each feature and flag) from
-cli.feature.activated and cli.command.invoked logs.
+cli.feature.activated and cli.command.invoked logs, and the service_runs
+table (runs of long-running commands) from cli.service.* logs.
 
-Run it once after migrating to 0006 (installs) and 0008 (discoveries). It is
+Run it once after migrating to 0006 (installs), 0008 (discoveries) and 0025
+(service runs). It is
 safe to rerun, but version changes older than what live ingest has since
 recorded for an install can't be recovered by a rerun. Installs and
 discoveries older than log retention don't appear.`,
@@ -60,6 +62,12 @@ discoveries older than log retention don't appear.`,
 				return err
 			}
 			fmt.Printf("discoveries backfill complete: replayed %d first uses\n", d)
+
+			r, err := storage.BackfillServiceRuns(ctx, pool, time.Now().Add(-time.Duration(days)*24*time.Hour))
+			if err != nil {
+				return err
+			}
+			fmt.Printf("service runs backfill complete: replayed %d events\n", r)
 			return nil
 		},
 	}

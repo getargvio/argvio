@@ -2569,6 +2569,112 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /v1/metrics/runtime:
+    parameters:
+      - $ref: "#/components/parameters/TenantHeader"
+    get:
+      summary: Runs of long-running commands
+      description: >
+        Summary of the runs of long-running commands (serve, daemons,
+        watchers) reported in service mode that overlap [from, to): how many
+        are running now, how many went silent without stopping (lost: no
+        heartbeat for three intervals, i.e. killed or crashed), how many
+        started, stops by reason, uptime percentiles of the runs that ended,
+        installs crash-looping (at least 3 runs ended by an error, a panic or
+        lost) and runs per deployment kind. Only runs reported at basic
+        consent tier or above (they carry a session id) are counted. See
+        docs/allowlist.md "Long-running processes".
+      operationId: runtimeSummary
+      parameters:
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+        - $ref: "#/components/parameters/CLIVersion"
+        - $ref: "#/components/parameters/OS"
+        - $ref: "#/components/parameters/Arch"
+        - $ref: "#/components/parameters/Command"
+        - $ref: "#/components/parameters/Service"
+        - $ref: "#/components/parameters/IsCI"
+      responses:
+        "200":
+          description: Runtime summary.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/RuntimeSummary"
+              example:
+                data:
+                  running: 42
+                  lost: 3
+                  starts: 57
+                  stops:
+                    - { reason: shutdown, runs: 11 }
+                    - { reason: error, runs: 2 }
+                  uptime: { runs: 16, p50_ms: 5400000, p90_ms: 86400000, p99_ms: 259200000 }
+                  crash_looping_installs: 1
+                  deployments:
+                    - { kind: kubernetes, runs: 38 }
+                    - { kind: systemd, runs: 19 }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ProviderUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/metrics/runtime/series:
+    parameters:
+      - $ref: "#/components/parameters/TenantHeader"
+    get:
+      summary: Runs of long-running commands, time-bucketed
+      description: >
+        Per bucket: runs started, stopped gracefully (shutdown, idle,
+        upgrade), stopped on failure (error, panic), stopped for another
+        reason, lost, and running at any point in the bucket. Every bucket
+        of the range is returned, empty ones as zeros.
+      operationId: runtimeSeries
+      parameters:
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+        - $ref: "#/components/parameters/CLIVersion"
+        - $ref: "#/components/parameters/OS"
+        - $ref: "#/components/parameters/Arch"
+        - $ref: "#/components/parameters/Command"
+        - $ref: "#/components/parameters/Service"
+        - $ref: "#/components/parameters/IsCI"
+        - $ref: "#/components/parameters/Bucket"
+      responses:
+        "200":
+          description: Per-bucket run counts.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RuntimePoint"
+              example:
+                data:
+                  - { bucket: "2026-12-07T10:00:00Z", starts: 3, graceful_stops: 1, failed_stops: 0, other_stops: 0, lost: 0, running: 41 }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ProviderUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /v1/metrics/retention:
     parameters:
       - $ref: "#/components/parameters/TenantHeader"
@@ -3650,6 +3756,54 @@ components:
         bucket: { type: string, format: date-time }
         active_installs: { type: integer, description: "Approximate distinct cli.install_id count (HyperLogLog, ~1% error)." }
       required: [bucket, active_installs]
+
+    RuntimeSummary:
+      type: object
+      properties:
+        running: { type: integer, description: "Runs still sending heartbeats now." }
+        lost: { type: integer, description: "Runs that went silent in the range without reporting a stop." }
+        starts: { type: integer, description: "Runs that started in the range." }
+        stops:
+          type: array
+          description: Reported stops in the range by reason, most first. A stop without a reason is "other".
+          items:
+            type: object
+            properties:
+              reason: { type: string, enum: [shutdown, error, panic, idle, upgrade, other] }
+              runs: { type: integer }
+            required: [reason, runs]
+        uptime:
+          type: object
+          description: Uptime of the runs that ended in the range (stopped or lost). Percentiles are null when none did.
+          properties:
+            runs: { type: integer }
+            p50_ms: { type: number, nullable: true }
+            p90_ms: { type: number, nullable: true }
+            p99_ms: { type: number, nullable: true }
+          required: [runs, p50_ms, p90_ms, p99_ms]
+        crash_looping_installs: { type: integer, description: "Installs with at least 3 runs ended by an error, a panic or lost in the range." }
+        deployments:
+          type: array
+          description: Runs overlapping the range per deployment kind ("unknown" when not reported), most first.
+          items:
+            type: object
+            properties:
+              kind: { type: string }
+              runs: { type: integer }
+            required: [kind, runs]
+      required: [running, lost, starts, stops, uptime, crash_looping_installs, deployments]
+
+    RuntimePoint:
+      type: object
+      properties:
+        bucket: { type: string, format: date-time }
+        starts: { type: integer }
+        graceful_stops: { type: integer, description: "Stops for shutdown, idle or upgrade." }
+        failed_stops: { type: integer, description: "Stops for error or panic." }
+        other_stops: { type: integer, description: "Stops for any other reason, or none." }
+        lost: { type: integer, description: "Runs whose last heartbeat fell in the bucket and that never stopped." }
+        running: { type: integer, description: "Runs up at any point in the bucket." }
+      required: [bucket, starts, graceful_stops, failed_stops, other_stops, lost, running]
 
     RetentionPoint:
       type: object

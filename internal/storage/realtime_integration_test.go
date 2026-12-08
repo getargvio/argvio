@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"os"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -190,4 +192,24 @@ func TestCurrentBucketIsReadableWithoutRefresh(t *testing.T) {
 			t.Fatalf("invocations = %d, want 1 from the current day", total)
 		}
 	})
+}
+
+// refreshCagg refreshes a continuous aggregate over its whole range,
+// retrying while TimescaleDB's own policy job refreshes it: right after
+// migrations create the policies every job runs at once, and a manual
+// refresh that overlaps one fails with "due to a concurrent refresh".
+func refreshCagg(ctx context.Context, t *testing.T, pool *pgxpool.Pool, cagg string) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		_, err := pool.Exec(ctx, `CALL refresh_continuous_aggregate($1, NULL, NULL)`, cagg)
+		var pgErr *pgconn.PgError
+		if err == nil {
+			return
+		}
+		if !errors.As(err, &pgErr) || pgErr.Code != "55P03" || time.Now().After(deadline) {
+			t.Fatalf("refresh %s: %v", cagg, err)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
