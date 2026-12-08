@@ -2675,6 +2675,88 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /v1/metrics/operations:
+    parameters:
+      - $ref: "#/components/parameters/TenantHeader"
+    get:
+      summary: Operations handled by long-running processes
+      description: >
+        Operations (HTTP routes, RPC methods, jobs) reported as
+        cli.operation.duration, off the operation rollups. Without name: every
+        operation over [from, to) with its calls, error rate (server errors
+        over calls), client error rate, latency percentiles (interpolated from
+        the fixed histogram buckets) and installs reporting it, most called
+        first, plus how many data points the tenant's name cap folded into
+        "other". With name: that operation's statistics and its per-bucket
+        series (bucket defaults to day). installs is null when no data point
+        carried an install id (anonymous tier only). See docs/allowlist.md
+        "Operations".
+      operationId: operations
+      parameters:
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+        - $ref: "#/components/parameters/CLIVersion"
+        - $ref: "#/components/parameters/OS"
+        - $ref: "#/components/parameters/Arch"
+        - $ref: "#/components/parameters/Command"
+        - $ref: "#/components/parameters/Service"
+        - $ref: "#/components/parameters/IsCI"
+        - name: kind
+          in: query
+          required: false
+          description: Operation kind; multi-value (OR).
+          style: form
+          explode: true
+          schema: { type: array, items: { type: string, enum: [http, grpc, rpc, job, event, other] } }
+        - name: name
+          in: query
+          required: false
+          description: One operation name, exactly as listed. Selects the detail response.
+          schema: { type: string }
+        - $ref: "#/components/parameters/Bucket"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: OperationList without name, OperationDetail with it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    oneOf:
+                      - $ref: "#/components/schemas/OperationList"
+                      - $ref: "#/components/schemas/OperationDetail"
+              example:
+                data:
+                  operations:
+                    - name: "GET /users/{id}"
+                      kind: http
+                      calls: 120430
+                      server_errors: 312
+                      client_errors: 2210
+                      canceled: 40
+                      error_rate: 0.0026
+                      client_error_rate: 0.0184
+                      sum_ms: 3612900
+                      p50_ms: 18.2
+                      p95_ms: 71.5
+                      p99_ms: 240.0
+                      max_ms: 5100
+                      installs: 84
+                  overflow: { folded_names: 0, last_folded_at: null }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ProviderUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /v1/metrics/retention:
     parameters:
       - $ref: "#/components/parameters/TenantHeader"
@@ -3792,6 +3874,63 @@ components:
               runs: { type: integer }
             required: [kind, runs]
       required: [running, lost, starts, stops, uptime, crash_looping_installs, deployments]
+
+    OperationStats:
+      type: object
+      properties:
+        calls: { type: integer }
+        server_errors: { type: integer }
+        client_errors: { type: integer }
+        canceled: { type: integer }
+        error_rate: { type: number, nullable: true, description: "server_errors / calls; null without calls." }
+        client_error_rate: { type: number, nullable: true, description: "client_errors / calls; null without calls." }
+        sum_ms: { type: number }
+        p50_ms: { type: number, nullable: true }
+        p95_ms: { type: number, nullable: true }
+        p99_ms: { type: number, nullable: true }
+        max_ms: { type: number, nullable: true }
+        installs: { type: integer, nullable: true, description: "Approximate installs reporting the operation; null without install ids." }
+      required: [calls, server_errors, client_errors, canceled, error_rate, client_error_rate, sum_ms, p50_ms, p95_ms, p99_ms, max_ms, installs]
+
+    OperationSummary:
+      allOf:
+        - type: object
+          properties:
+            name: { type: string }
+            kind: { type: string, description: "The kind most calls reported; empty when none did." }
+          required: [name, kind]
+        - $ref: "#/components/schemas/OperationStats"
+
+    OperationList:
+      type: object
+      properties:
+        operations:
+          type: array
+          items: { $ref: "#/components/schemas/OperationSummary" }
+        overflow:
+          type: object
+          properties:
+            folded_names: { type: integer }
+            last_folded_at: { type: string, format: date-time, nullable: true }
+          required: [folded_names, last_folded_at]
+      required: [operations, overflow]
+
+    OperationDetail:
+      type: object
+      properties:
+        name: { type: string }
+        kind: { type: string }
+        stats: { $ref: "#/components/schemas/OperationStats" }
+        series:
+          type: array
+          items:
+            allOf:
+              - type: object
+                properties:
+                  bucket: { type: string, format: date-time }
+                required: [bucket]
+              - $ref: "#/components/schemas/OperationStats"
+      required: [name, kind, stats, series]
 
     RuntimePoint:
       type: object

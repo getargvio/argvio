@@ -44,7 +44,7 @@ SELECT
     tc.retention_traces_days, tc.retention_logs_days, tc.retention_metrics_days,
     tc.max_counter_names, tc.max_counter_labels_per_name, tc.max_measure_names,
     tc.max_measure_labels_per_name, tc.max_metric_dims, tc.max_dim_values_per_key,
-    tc.strict_metrics, tc.max_value_names, tc.max_value_labels_per_name,
+    tc.strict_metrics, tc.max_value_names, tc.max_value_labels_per_name, tc.max_operation_names,
     k.id, k.key_hash, k.key_prefix, k.scope, k.created_at, k.revoked_at, k.last_used_at
 FROM api_keys k
 JOIN tenants t ON t.id = k.tenant_id
@@ -60,7 +60,7 @@ WHERE k.key_hash = $1 AND k.scope = $2 AND k.revoked_at IS NULL`
 		&r.Config.RetentionTracesDays, &r.Config.RetentionLogsDays, &r.Config.RetentionMetricsDays,
 		&r.Config.MetricCaps.MaxCounterNames, &r.Config.MetricCaps.MaxCounterLabelsPerName, &r.Config.MetricCaps.MaxMeasureNames,
 		&r.Config.MetricCaps.MaxMeasureLabelsPerName, &r.Config.MetricCaps.MaxMetricDims, &r.Config.MetricCaps.MaxDimValuesPerKey,
-		&r.Config.StrictMetrics, &r.Config.MetricCaps.MaxValueNames, &r.Config.MetricCaps.MaxValueLabelsPerName,
+		&r.Config.StrictMetrics, &r.Config.MetricCaps.MaxValueNames, &r.Config.MetricCaps.MaxValueLabelsPerName, &r.Config.MetricCaps.MaxOperationNames,
 		&r.APIKey.ID, &r.APIKey.KeyHash, &r.APIKey.KeyPrefix, &r.APIKey.Scope,
 		&r.APIKey.CreatedAt, &r.APIKey.RevokedAt, &r.APIKey.LastUsedAt,
 	)
@@ -85,7 +85,7 @@ SELECT
     tc.retention_traces_days, tc.retention_logs_days, tc.retention_metrics_days,
     tc.max_counter_names, tc.max_counter_labels_per_name, tc.max_measure_names,
     tc.max_measure_labels_per_name, tc.max_metric_dims, tc.max_dim_values_per_key,
-    tc.strict_metrics, tc.max_value_names, tc.max_value_labels_per_name
+    tc.strict_metrics, tc.max_value_names, tc.max_value_labels_per_name, tc.max_operation_names
 FROM tenants t
 JOIN tenant_config tc ON tc.tenant_id = t.id
 WHERE t.id = $1`
@@ -99,7 +99,7 @@ WHERE t.id = $1`
 		&r.Config.RetentionTracesDays, &r.Config.RetentionLogsDays, &r.Config.RetentionMetricsDays,
 		&r.Config.MetricCaps.MaxCounterNames, &r.Config.MetricCaps.MaxCounterLabelsPerName, &r.Config.MetricCaps.MaxMeasureNames,
 		&r.Config.MetricCaps.MaxMeasureLabelsPerName, &r.Config.MetricCaps.MaxMetricDims, &r.Config.MetricCaps.MaxDimValuesPerKey,
-		&r.Config.StrictMetrics, &r.Config.MetricCaps.MaxValueNames, &r.Config.MetricCaps.MaxValueLabelsPerName,
+		&r.Config.StrictMetrics, &r.Config.MetricCaps.MaxValueNames, &r.Config.MetricCaps.MaxValueLabelsPerName, &r.Config.MetricCaps.MaxOperationNames,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
@@ -166,8 +166,8 @@ INSERT INTO tenant_config (
     retention_traces_days, retention_logs_days, retention_metrics_days,
     max_counter_names, max_counter_labels_per_name, max_measure_names,
     max_measure_labels_per_name, max_metric_dims, max_dim_values_per_key, strict_metrics,
-    max_value_names, max_value_labels_per_name, updated_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, now())
+    max_value_names, max_value_labels_per_name, max_operation_names, updated_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, now())
 ON CONFLICT (tenant_id) DO UPDATE SET
     tier_ceiling = EXCLUDED.tier_ceiling,
     tier_enforcement_mode = EXCLUDED.tier_enforcement_mode,
@@ -186,6 +186,7 @@ ON CONFLICT (tenant_id) DO UPDATE SET
     strict_metrics = EXCLUDED.strict_metrics,
     max_value_names = EXCLUDED.max_value_names,
     max_value_labels_per_name = EXCLUDED.max_value_labels_per_name,
+    max_operation_names = EXCLUDED.max_operation_names,
     updated_at = now()`,
 		cfg.TenantID, cfg.TierCeiling, cfg.TierEnforcementMode,
 		cfg.RateLimitRequestsPerSec, cfg.RateLimitBytesPerSec, cfg.RateLimitBurst,
@@ -193,6 +194,7 @@ ON CONFLICT (tenant_id) DO UPDATE SET
 		cfg.MetricCaps.MaxCounterNames, cfg.MetricCaps.MaxCounterLabelsPerName, cfg.MetricCaps.MaxMeasureNames,
 		cfg.MetricCaps.MaxMeasureLabelsPerName, cfg.MetricCaps.MaxMetricDims, cfg.MetricCaps.MaxDimValuesPerKey,
 		cfg.StrictMetrics, cfg.MetricCaps.MaxValueNames, cfg.MetricCaps.MaxValueLabelsPerName,
+		cfg.MetricCaps.MaxOperationNames,
 	)
 	if err != nil {
 		return fmt.Errorf("tenant: upsert config: %w", err)

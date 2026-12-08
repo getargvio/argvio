@@ -169,6 +169,39 @@ attributes:
       cli.service.started: a Kubernetes pod, another container runtime, a
       systemd unit, a launchd job, a Windows service, or none of these.
 
+  cli.operation.name:
+    type: string
+    max_length: 128
+    pattern: "^[A-Za-z0-9/][A-Za-z0-9 ._/{}:*-]*$"
+    min_tier: anonymous
+    sensitive: false
+    description: >
+      An operation a long-running process handled, as a template from the
+      product's code or router, never a concrete value: "GET /users/{id}",
+      "textDocument/hover", "/pkg.Service/Method", "job.reindex". The SDK
+      does not scrub it. A name with a path segment that looks like an
+      identifier (all digits, a UUID, a long hex string) is stored as "other"
+      at ingest, and past public.max_operation_names_per_tenant distinct names
+      per tenant, new ones are stored as "other" (docs/allowlist.md).
+
+  cli.operation.kind:
+    type: string
+    enum: [http, grpc, rpc, job, event, other]
+    min_tier: anonymous
+    sensitive: false
+    description: What kind of operation cli.operation.name is.
+
+  cli.operation.outcome:
+    type: string
+    enum: [ok, client_error, server_error, canceled]
+    min_tier: anonymous
+    sensitive: false
+    description: >
+      How the operation ended: "server_error" when it failed on the process's
+      side (an HTTP 5xx, a gRPC Internal), "client_error" when the caller's
+      request was at fault (an HTTP 4xx, a gRPC InvalidArgument), "canceled"
+      when the caller gave up first.
+
   cli.binary.size_bytes:
     type: int
     min_tier: basic
@@ -622,6 +655,28 @@ metrics:
       - cli.value.unit
       - cli.install_id
       - cli.dim.*
+      - cli.command.name
+      - cli.version
+      - cli.os
+      - cli.arch
+      - cli.is_ci
+
+  # Operations a long-running process (serve, daemon) handled: HTTP routes,
+  # RPC methods, jobs. Aggregated in the process and exported periodically,
+  # never one point per request. Delta temporality only and exactly the
+  # cli.measure bounds (ms); cagg_operations_* (migration 0026) assume them.
+  - name: cli.operation.duration
+    type: histogram
+    unit: ms
+    temporality: delta
+    explicit_bounds: [1, 5, 10, 50, 100, 500, 1000, 5000, 10000, 60000, 300000]
+    required_attributes:
+      - cli.operation.name
+    allowed_attributes:
+      - cli.operation.name
+      - cli.operation.kind
+      - cli.operation.outcome
+      - cli.install_id
       - cli.command.name
       - cli.version
       - cli.os

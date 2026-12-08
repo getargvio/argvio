@@ -99,6 +99,9 @@ public:
   # The same for cli.value names and labels (docs/allowlist.md).
   max_value_names_per_tenant: 100
   max_value_labels_per_name: 50
+  # Distinct cli.operation.name values (operations of long-running processes)
+  # kept per tenant (docs/allowlist.md).
+  max_operation_names_per_tenant: 200
   # Dimensions (cli.dim.<key>) per cli.counter / cli.measure data point, and
   # distinct values kept per (name, dimension key); see docs/allowlist.md.
   max_metric_dims: 3

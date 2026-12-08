@@ -95,6 +95,7 @@ func (s *Server) router() http.Handler {
 		r.Get("/v1/metrics/retention", serveBucketed(s, "retention", storage.BucketWeek, dailyBucket, s.QB.Retention))
 		r.Get("/v1/metrics/runtime", s.handleRuntime)
 		r.Get("/v1/metrics/runtime/series", s.handleRuntimeSeries)
+		r.Get("/v1/metrics/operations", s.handleOperations)
 	})
 
 	// OpenAPI spec + viewer: dev-only, unauthenticated (per the task spec —

@@ -66,6 +66,7 @@ type MetricCaps struct {
 	MaxDimValuesPerKey      *int
 	MaxValueNames           *int
 	MaxValueLabelsPerName   *int
+	MaxOperationNames       *int
 }
 
 // APIKey is a row from api_keys. RawKey is only ever populated at creation

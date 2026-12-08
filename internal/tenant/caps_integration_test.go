@@ -42,10 +42,10 @@ func TestMetricCaps_Live(t *testing.T) {
 		t.Errorf("a new tenant has no overrides, got %+v", resolved.Config.MetricCaps)
 	}
 
-	names, dims, values := 500, 4, 300
+	names, dims, values, ops := 500, 4, 300, 1000
 	if err := store.UpsertConfig(ctx, Config{
 		TenantID: ten.ID, TierCeiling: "basic", TierEnforcementMode: "strip",
-		MetricCaps:    MetricCaps{MaxCounterNames: &names, MaxMetricDims: &dims, MaxDimValuesPerKey: &values},
+		MetricCaps:    MetricCaps{MaxCounterNames: &names, MaxMetricDims: &dims, MaxDimValuesPerKey: &values, MaxOperationNames: &ops},
 		StrictMetrics: true,
 	}); err != nil {
 		t.Fatal(err)
@@ -59,8 +59,8 @@ func TestMetricCaps_Live(t *testing.T) {
 		t.Error("strict_metrics should round-trip")
 	}
 	if c.MaxCounterNames == nil || *c.MaxCounterNames != 500 || c.MaxMetricDims == nil || *c.MaxMetricDims != 4 ||
-		c.MaxDimValuesPerKey == nil || *c.MaxDimValuesPerKey != 300 {
-		t.Errorf("set caps = %+v, want counter names 500, dims 4, dim values 300", c)
+		c.MaxDimValuesPerKey == nil || *c.MaxDimValuesPerKey != 300 || c.MaxOperationNames == nil || *c.MaxOperationNames != 1000 {
+		t.Errorf("set caps = %+v, want counter names 500, dims 4, dim values 300, operation names 1000", c)
 	}
 	if c.MaxCounterLabelsPerName != nil || c.MaxMeasureNames != nil || c.MaxMeasureLabelsPerName != nil {
 		t.Errorf("unset caps should stay nil, got %+v", c)
@@ -71,7 +71,8 @@ func TestMetricCaps_Live(t *testing.T) {
 		t.Fatal(err)
 	}
 	byKey, err := store.LookupByRawAPIKey(ctx, raw, ScopePublicIngest)
-	if err != nil || byKey.Config.MetricCaps.MaxMetricDims == nil || *byKey.Config.MetricCaps.MaxMetricDims != 4 {
+	if err != nil || byKey.Config.MetricCaps.MaxMetricDims == nil || *byKey.Config.MetricCaps.MaxMetricDims != 4 ||
+		byKey.Config.MetricCaps.MaxOperationNames == nil || *byKey.Config.MetricCaps.MaxOperationNames != 1000 {
 		t.Errorf("lookup by key: %+v err=%v, want the same overrides", byKey, err)
 	}
 
