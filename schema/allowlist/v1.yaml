@@ -517,6 +517,24 @@ attributes:
       distinct values per name and key, a new value is stored as "other"
       inside the tuple.
 
+  # A setting of a long-running process, one attribute per setting:
+  # cli.setting.storage=postgres, cli.setting.tls=on. Same family rules as
+  # cli.dim.*: key and value are fixed identifiers from the product's code.
+  cli.setting.*:
+    type: string
+    key_pattern: "^[a-z0-9][a-z0-9._-]{0,63}$"
+    max_length: 64
+    pattern: "^[a-z0-9][a-z0-9._-]*$"
+    min_tier: anonymous
+    sensitive: false
+    description: >
+      One setting of a long-running process on cli.service.config, e.g.
+      cli.setting.storage=postgres. Key and value must be identifiers chosen
+      in the product's code (a backend name, on/off, a mode), never a path,
+      a host, a URL, a number the user typed or any other user input. Values
+      that fail the pattern are dropped; past 32 settings on one event, the
+      extra ones (by key order) are dropped at ingest.
+
   cli.args.raw:
     type: string
     max_length: 4096
@@ -847,6 +865,19 @@ logs:
       - cli.service.stop_reason
       - cli.process.peak_rss_bytes
       - cli.process.cpu_time_ms
+      - cli.version
+      - cli.os
+      - cli.arch
+      - cli.is_ci
+      - cli.session_id
+      - cli.install_id
+
+  # A snapshot of a long-running process's settings, sent when it starts and
+  # again after a configuration reload. The latest one is kept on the run.
+  - event_name: cli.service.config
+    allowed_attributes:
+      - cli.setting.*
+      - cli.command.name
       - cli.version
       - cli.os
       - cli.arch

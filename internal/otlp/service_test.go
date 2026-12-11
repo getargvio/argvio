@@ -1,6 +1,10 @@
 package otlp
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
 func TestDropImplausibleServiceAttrs(t *testing.T) {
 	kept := map[string]any{
@@ -31,5 +35,25 @@ func TestDropImplausibleServiceAttrs(t *testing.T) {
 	dropImplausibleServiceAttrs("cli.service.stopped", zero)
 	if _, ok := zero["cli.service.uptime_ms"]; !ok {
 		t.Error("an uptime of zero is a real measurement")
+	}
+}
+
+func TestCapSettings(t *testing.T) {
+	kept := map[string]any{"cli.session_id": "s"}
+	for i := 0; i < maxSettingsPerEvent+3; i++ {
+		kept[fmt.Sprintf("cli.setting.k%02d", i)] = "v"
+	}
+	capSettings("cli.service.config", kept)
+	n := 0
+	for k := range kept {
+		if strings.HasPrefix(k, "cli.setting.") {
+			n++
+		}
+	}
+	if n != maxSettingsPerEvent || kept["cli.session_id"] != "s" {
+		t.Errorf("kept %d settings (session id %v), want %d", n, kept["cli.session_id"], maxSettingsPerEvent)
+	}
+	if _, ok := kept[fmt.Sprintf("cli.setting.k%02d", maxSettingsPerEvent)]; ok {
+		t.Error("the settings past the cap in key order should be dropped")
 	}
 }

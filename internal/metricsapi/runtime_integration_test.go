@@ -58,7 +58,10 @@ func TestRuntimeEndpoints_Live(t *testing.T) {
 		return []storage.ServiceRunEvent{st, sp}
 	}
 	stopped := now.Add(-time.Hour)
+	settings := storage.ServiceRunEvent{TenantID: tenantID, SessionID: "a", Event: storage.EventServiceConfig,
+		At: now.Add(-2 * time.Hour), Settings: map[string]string{"storage": "postgres"}}
 	events := append(run("a", "cli-a", now.Add(-2*time.Hour), nil), run("b", "cli-b", now.Add(-3*time.Hour), &stopped)...)
+	events = append(events, settings)
 	if err := storage.NewWriter(pool).TrackServiceRuns(ctx, events); err != nil {
 		t.Fatalf("TrackServiceRuns: %v", err)
 	}
@@ -124,6 +127,32 @@ func TestRuntimeEndpoints_Live(t *testing.T) {
 		}
 		if starts != 2 || failed != 1 {
 			t.Errorf("series starts %d failed %d, want 2 and 1", starts, failed)
+		}
+	})
+
+	t.Run("settings", func(t *testing.T) {
+		var body struct{ Data storage.RuntimeSettings }
+		if code := get(t, "/v1/metrics/runtime/settings", url.Values{}, &body); code != http.StatusOK {
+			t.Fatalf("status %d", code)
+		}
+		if body.Data.Runs != 1 || len(body.Data.Settings) != 1 || body.Data.Settings[0].Values[0].Value != "postgres" {
+			t.Errorf("settings = %+v", body.Data)
+		}
+	})
+
+	t.Run("memory", func(t *testing.T) {
+		row := storage.LogRow{TenantID: tenantID, Time: now.Add(-time.Hour), EventName: storage.EventServiceHeartbeat,
+			CLIVersion: strp("1.0.0"), ConsentTier: "basic",
+			LogAttributes: storage.Attrs{"cli.session_id": "a", "cli.service.uptime_ms": int64(60000), "cli.process.rss_bytes": int64(4096)}}
+		if _, err := storage.NewWriter(pool).InsertLogs(ctx, []storage.LogRow{row}); err != nil {
+			t.Fatal(err)
+		}
+		var body struct{ Data []storage.RuntimeMemoryPoint }
+		if code := get(t, "/v1/metrics/runtime/memory", url.Values{}, &body); code != http.StatusOK {
+			t.Fatalf("status %d", code)
+		}
+		if len(body.Data) != 1 || body.Data[0].Band != "<1h" || *body.Data[0].P50 != 4096 {
+			t.Errorf("memory = %+v", body.Data)
 		}
 	})
 

@@ -1680,3 +1680,32 @@ func fmtPtr[T any](p *T) any {
 	}
 	return *p
 }
+
+func TestProcessLogs_ServiceConfig_Live(t *testing.T) {
+	pipeline, pool, tenantID := setupPipeline(t, "basic", consent.ModeStrip)
+	ctx := context.Background()
+	now := time.Now()
+
+	ld := plog.NewLogs()
+	rl := ld.ResourceLogs().AppendEmpty()
+	rl.Resource().Attributes().PutStr("cli.analytics.tier", "basic")
+	rec := rl.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
+	rec.SetEventName("cli.service.config")
+	rec.SetTimestamp(pcommon.NewTimestampFromTime(now))
+	rec.Attributes().PutStr("cli.session_id", "run-1")
+	rec.Attributes().PutStr("cli.setting.storage", "postgres")
+	rec.Attributes().PutStr("cli.setting.tls", "on")
+	rec.Attributes().PutStr("cli.setting.url", "https://db.internal:5432") // fails the value pattern
+	rec.Attributes().PutStr("cli.setting.Bad Key", "on")                   // fails the key pattern
+
+	if _, rejected, _, err := pipeline.ProcessLogs(ctx, ld); err != nil || rejected != 0 {
+		t.Fatalf("ProcessLogs rejected=%d err=%v", rejected, err)
+	}
+	var settings map[string]string
+	if err := pool.QueryRow(ctx, `SELECT settings FROM service_runs WHERE tenant_id = $1 AND session_id = 'run-1'`, tenantID).Scan(&settings); err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	if len(settings) != 2 || settings["storage"] != "postgres" || settings["tls"] != "on" {
+		t.Errorf("settings = %v, want storage and tls only", settings)
+	}
+}

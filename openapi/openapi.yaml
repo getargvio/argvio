@@ -2675,6 +2675,107 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /v1/metrics/runtime/settings:
+    parameters:
+      - $ref: "#/components/parameters/TenantHeader"
+    get:
+      summary: Settings of long-running processes
+      description: >
+        For each setting reported on cli.service.config, how many runs
+        overlapping [from, to) used each value, and the distinct installs
+        behind them, from each run's latest settings snapshot. runs at the top
+        is the number of runs that reported a snapshot; each setting's runs
+        is how many reported that setting, the denominator of its values'
+        shares. Settings are ordered by key, values most used first.
+      operationId: runtimeSettings
+      parameters:
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+        - $ref: "#/components/parameters/CLIVersion"
+        - $ref: "#/components/parameters/OS"
+        - $ref: "#/components/parameters/Arch"
+        - $ref: "#/components/parameters/Command"
+        - $ref: "#/components/parameters/Service"
+        - $ref: "#/components/parameters/IsCI"
+      responses:
+        "200":
+          description: Settings of long-running processes.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/RuntimeSettings"
+              example:
+                data:
+                  runs: 40
+                  settings:
+                    - key: storage
+                      runs: 40
+                      values:
+                        - { value: postgres, runs: 31, installs: 12 }
+                        - { value: sqlite, runs: 9, installs: 7 }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ProviderUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/metrics/runtime/memory:
+    parameters:
+      - $ref: "#/components/parameters/TenantHeader"
+    get:
+      summary: Memory of long-running processes by uptime
+      description: >
+        Resident memory (cli.process.rss_bytes on heartbeats in [from, to))
+        per version and uptime band (<1h, 1-6h, 6-24h, 1-3d, 3-7d, >7d): p50
+        and p95, how many heartbeats and runs. Memory climbing from band to
+        band in one version points to a leak. Read from raw heartbeat logs,
+        so bounded by the logs retention. Ordered by version (semver) then
+        band.
+      operationId: runtimeMemory
+      parameters:
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+        - $ref: "#/components/parameters/CLIVersion"
+        - $ref: "#/components/parameters/OS"
+        - $ref: "#/components/parameters/Arch"
+        - $ref: "#/components/parameters/Command"
+        - $ref: "#/components/parameters/Service"
+        - $ref: "#/components/parameters/IsCI"
+      responses:
+        "200":
+          description: Memory of long-running processes by uptime.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RuntimeMemoryPoint"
+              example:
+                data:
+                  - { cli_version: "1.4.0", uptime_band: "<1h", samples: 820, runs: 77, p50_bytes: 48234496, p95_bytes: 61865984 }
+                  - { cli_version: "1.4.0", uptime_band: "1-3d", samples: 1904, runs: 31, p50_bytes: 50331648, p95_bytes: 66060288 }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ProviderUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /v1/metrics/operations:
     parameters:
       - $ref: "#/components/parameters/TenantHeader"
@@ -3931,6 +4032,40 @@ components:
                 required: [bucket]
               - $ref: "#/components/schemas/OperationStats"
       required: [name, kind, stats, series]
+
+    RuntimeSettings:
+      type: object
+      properties:
+        runs: { type: integer, description: "Runs overlapping the range that reported a settings snapshot." }
+        settings:
+          type: array
+          items:
+            type: object
+            properties:
+              key: { type: string }
+              runs: { type: integer, description: "Runs that reported this setting." }
+              values:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    value: { type: string }
+                    runs: { type: integer }
+                    installs: { type: integer }
+                  required: [value, runs, installs]
+            required: [key, runs, values]
+      required: [runs, settings]
+
+    RuntimeMemoryPoint:
+      type: object
+      properties:
+        cli_version: { type: string, nullable: true }
+        uptime_band: { type: string, enum: ["<1h", "1-6h", "6-24h", "1-3d", "3-7d", ">7d"] }
+        samples: { type: integer, description: "Heartbeats reporting RSS in this version and band." }
+        runs: { type: integer }
+        p50_bytes: { type: number, nullable: true }
+        p95_bytes: { type: number, nullable: true }
+      required: [cli_version, uptime_band, samples, runs, p50_bytes, p95_bytes]
 
     RuntimePoint:
       type: object
