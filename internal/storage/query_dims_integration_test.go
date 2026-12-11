@@ -105,9 +105,7 @@ func TestDimQueries_Live(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, cagg := range []string{"cagg_counters_hourly", "cagg_counters_daily", "cagg_measures_hourly", "cagg_measures_daily"} {
-		if _, err := pool.Exec(ctx, `CALL refresh_continuous_aggregate($1, NULL, NULL)`, cagg); err != nil {
-			t.Fatalf("refresh %s: %v", cagg, err)
-		}
+		refreshCagg(ctx, t, pool, cagg)
 	}
 	qb := NewQueryBuilder(pool)
 	scope, _ := NewTenantScope(tenant)

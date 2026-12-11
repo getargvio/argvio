@@ -118,6 +118,57 @@ attributes:
       negative and implausibly large values are treated as not reported at
       ingest.
 
+  cli.process.rss_bytes:
+    type: int
+    min_tier: basic
+    sensitive: false
+    description: >
+      Current resident set size of a long-running process, in bytes, sampled
+      on cli.service.heartbeat. Zero, negative and implausibly large values
+      are dropped at ingest.
+
+  cli.service.uptime_ms:
+    type: int
+    min_tier: anonymous
+    sensitive: false
+    description: >
+      How long a long-running process has been running, in milliseconds, on
+      cli.service.heartbeat and cli.service.stopped. Negative and implausibly
+      large values are dropped at ingest.
+
+  cli.service.heartbeat_interval_ms:
+    type: int
+    min_tier: anonymous
+    sensitive: false
+    description: >
+      How often the process sends cli.service.heartbeat, in milliseconds. A
+      run that has not stopped and was last seen more than three intervals ago
+      is counted as lost (killed or crashed). Values outside 1 second to 1 day
+      are dropped at ingest.
+
+  cli.service.stop_reason:
+    type: string
+    enum: [shutdown, error, panic, idle, upgrade, other]
+    min_tier: anonymous
+    sensitive: false
+    description: >
+      Why a long-running process ended, on cli.service.stopped: "shutdown" for
+      a graceful stop (signal, request), "error" when it ended on an error,
+      "panic" for a crash the process could still report, "idle" when it
+      stopped itself for lack of work, "upgrade" when it restarted into a new
+      version. A process that could not report (killed, power loss) sends
+      nothing; the server infers it from missing heartbeats.
+
+  cli.deployment.kind:
+    type: string
+    enum: [kubernetes, container, systemd, launchd, windows_service, unmanaged]
+    min_tier: anonymous
+    sensitive: false
+    description: >
+      What runs a long-running process, detected by the SDK on
+      cli.service.started: a Kubernetes pod, another container runtime, a
+      systemd unit, a launchd job, a Windows service, or none of these.
+
   cli.binary.size_bytes:
     type: int
     min_tier: basic
@@ -699,6 +750,52 @@ logs:
       - cli.activation.feature
       - cli.command.name
       - cli.version
+      - cli.session_id
+      - cli.install_id
+
+  # Lifecycle of a long-running command (serve, daemon, watch): started once,
+  # a heartbeat on an interval while it runs, stopped once if it can still
+  # report. The command itself sends no cli.command.* span, so it never skews
+  # command latency or error rate. Folded at ingest into service_runs.
+  - event_name: cli.service.started
+    allowed_attributes:
+      - cli.command.name
+      - cli.service.heartbeat_interval_ms
+      - cli.deployment.kind
+      - cli.version
+      - cli.os
+      - cli.arch
+      - cli.is_ci
+      - cli.session_id
+      - cli.install_id
+
+  - event_name: cli.service.heartbeat
+    allowed_attributes:
+      - cli.command.name
+      - cli.service.uptime_ms
+      - cli.service.heartbeat_interval_ms
+      - cli.process.rss_bytes
+      - cli.process.peak_rss_bytes
+      - cli.process.cpu_time_ms
+      - cli.version
+      - cli.os
+      - cli.arch
+      - cli.is_ci
+      - cli.session_id
+      - cli.install_id
+
+  - event_name: cli.service.stopped
+    allowed_attributes:
+      - cli.command.name
+      - cli.command.exit_code
+      - cli.service.uptime_ms
+      - cli.service.stop_reason
+      - cli.process.peak_rss_bytes
+      - cli.process.cpu_time_ms
+      - cli.version
+      - cli.os
+      - cli.arch
+      - cli.is_ci
       - cli.session_id
       - cli.install_id
 

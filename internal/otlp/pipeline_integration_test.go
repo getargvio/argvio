@@ -1501,3 +1501,68 @@ func TestProcessMetrics_FeaturePlan_Live(t *testing.T) {
 		}
 	}
 }
+
+func TestProcessLogs_TracksServiceRuns_Live(t *testing.T) {
+	pipeline, pool, tenantID := setupPipeline(t, "basic", consent.ModeStrip)
+	ctx := context.Background()
+	now := time.Now()
+
+	ld := plog.NewLogs()
+	rl := ld.ResourceLogs().AppendEmpty()
+	rl.Resource().Attributes().PutStr("service.name", "mycli")
+	rl.Resource().Attributes().PutStr("cli.analytics.tier", "basic")
+	rl.Resource().Attributes().PutStr("cli.version", "2.0.0")
+	records := rl.ScopeLogs().AppendEmpty().LogRecords()
+	add := func(event string, at time.Time, attrs map[string]any) {
+		rec := records.AppendEmpty()
+		rec.SetEventName(event)
+		rec.SetTimestamp(pcommon.NewTimestampFromTime(at))
+		for k, v := range attrs {
+			switch x := v.(type) {
+			case string:
+				rec.Attributes().PutStr(k, x)
+			case int64:
+				rec.Attributes().PutInt(k, x)
+			}
+		}
+	}
+	add("cli.service.started", now.Add(-3*time.Minute), map[string]any{
+		"cli.session_id": "run-1", "cli.install_id": "install-1", "cli.command.name": "serve",
+		"cli.deployment.kind": "kubernetes", "cli.service.heartbeat_interval_ms": int64(60000)})
+	add("cli.service.heartbeat", now.Add(-2*time.Minute), map[string]any{
+		"cli.session_id": "run-1", "cli.service.uptime_ms": int64(60000),
+		"cli.process.rss_bytes": int64(50 << 20), "cli.process.peak_rss_bytes": int64(-1)})
+	add("cli.service.stopped", now.Add(-time.Minute), map[string]any{
+		"cli.session_id": "run-1", "cli.service.uptime_ms": int64(120000),
+		"cli.service.stop_reason": "shutdown", "cli.command.exit_code": int64(0)})
+	add("cli.service.heartbeat", now, map[string]any{"cli.service.uptime_ms": int64(1)}) // no session id: not tracked
+
+	if _, rejected, _, err := pipeline.ProcessLogs(ctx, ld); err != nil || rejected != 0 {
+		t.Fatalf("ProcessLogs rejected=%d err=%v", rejected, err)
+	}
+
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM service_runs WHERE tenant_id = $1`, tenantID).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("service_runs rows = %d (%v), want 1", n, err)
+	}
+	var service, command, version, kind, reason, install string
+	var interval, uptime, rss int64
+	var peak *int64
+	var exit int32
+	if err := pool.QueryRow(ctx, `SELECT service_name, command_name, cli_version, deployment_kind, stop_reason, install_id,
+		heartbeat_interval_ms, uptime_ms, rss_bytes, peak_rss_bytes, exit_code FROM service_runs WHERE tenant_id = $1`, tenantID).
+		Scan(&service, &command, &version, &kind, &reason, &install, &interval, &uptime, &rss, &peak, &exit); err != nil {
+		t.Fatalf("read run: %v", err)
+	}
+	if service != "mycli" || command != "serve" || version != "2.0.0" || kind != "kubernetes" || reason != "shutdown" ||
+		install != "install-1" || interval != 60000 || uptime != 120000 || rss != 50<<20 || exit != 0 {
+		t.Errorf("run = %s %s %s %s %s %s %d %d %d %d", service, command, version, kind, reason, install, interval, uptime, rss, exit)
+	}
+	if peak == nil || *peak != 50<<20 {
+		t.Errorf("peak rss = %v, want the current RSS since the implausible peak was dropped", peak)
+	}
+	var stored int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM logs WHERE tenant_id = $1 AND log_attributes ? 'cli.process.peak_rss_bytes'`, tenantID).Scan(&stored); err != nil || stored != 0 {
+		t.Errorf("implausible peak RSS stored on %d log rows (%v)", stored, err)
+	}
+}

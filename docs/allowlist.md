@@ -467,6 +467,61 @@ suggestions the same strings as `cli.command.name` (the same dotted path), or
 they are folded. See `docs/journey-telemetry-design.md` "Unknown commands" for
 the reasoning.
 
+## Long-running processes (`cli.service.*`)
+
+Most commands run for milliseconds and report once, at exit. A long-running
+command (`serve`, a daemon, a watcher, a language server) can run for days, so
+an exit-time report shows nothing while it runs, nothing at all if it is
+killed, and drags command latency up when it finally arrives. An SDK in
+**service mode** reports such a command through three log events instead of a
+`cli.command.*` span:
+
+| Event | When | Attributes, besides command, version, OS, arch, CI and the session and install ids |
+|---|---|---|
+| `cli.service.started` | once, when the command begins | `cli.service.heartbeat_interval_ms`, `cli.deployment.kind` |
+| `cli.service.heartbeat` | every interval while it runs | `cli.service.uptime_ms`, `cli.service.heartbeat_interval_ms`, `cli.process.rss_bytes`, `cli.process.peak_rss_bytes`, `cli.process.cpu_time_ms` |
+| `cli.service.stopped` | once, when it ends and can still report | `cli.service.uptime_ms`, `cli.service.stop_reason`, `cli.command.exit_code`, `cli.process.peak_rss_bytes`, `cli.process.cpu_time_ms` |
+
+Rules for SDKs:
+
+- **No command span** for the service command, so it never counts in command
+  latency, error rate or frequency. `cli.session.started` is still sent once
+  per process, as for any command.
+- **The session id ties a run together.** Lifecycle events without
+  `cli.session_id` (anonymous tier) are stored but can't be folded into a run.
+- **Heartbeats are flushed when sent**, not batched until exit, and so is the
+  stop event before the process exits. The interval is the SDK's choice (15
+  minutes is a good default); send it on every event that allows it, since the
+  server judges a silent run against it.
+- **Stop reasons** (`cli.service.stop_reason`): `shutdown` for a graceful stop
+  (a signal, an API call), `error` when the command ended on an error,
+  `panic` for a crash the process could still report, `idle` when it stopped
+  itself for lack of work, `upgrade` when it restarted into a new version,
+  `other` for anything else.
+- **Deployment kind** (`cli.deployment.kind`): `kubernetes`, `container`,
+  `systemd`, `launchd`, `windows_service` or `unmanaged`, as the SDK detects
+  it.
+
+What the server does with them:
+
+1. **Bounds.** Uptime (0 to 400 days), heartbeat interval (1 second to 1 day),
+   RSS, peak RSS and CPU time (the bounds of the command span's resource
+   usage) outside their range are dropped, keeping the rest of the record.
+2. **Runs.** Ingest folds the events into `service_runs`, one row per
+   (tenant, session id); see docs/schema.md. Events may arrive out of order or
+   twice.
+3. **Lost runs.** A run with no stop whose last event is older than three
+   heartbeat intervals (one hour when the interval is unknown) is counted as
+   lost: killed, crashed or cut off. This is decided when reading, so a run
+   that resumes heartbeats is running again.
+4. **Active installs.** `cli.service.heartbeat` counts toward active installs
+   (`/v1/metrics/active-installs`, reach, the `active_installs` ratio
+   operand), so a server started on Monday and still up on Friday is active
+   every day in between. It never counts as a session.
+
+`GET /v1/metrics/runtime` and `GET /v1/metrics/runtime/series` read the runs;
+see `openapi/openapi.yaml`.
+
 ## Worked example: adding a new supported log event
 
 Say a tenant's SDK wants to emit `cli.plugin.loaded` with the plugin name
