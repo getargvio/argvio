@@ -40,6 +40,9 @@ type PublicConfig struct {
 	// (internal/otlp/values.go).
 	MaxValueNamesPerTenant int `koanf:"max_value_names_per_tenant"`
 	MaxValueLabelsPerName  int `koanf:"max_value_labels_per_name"`
+	// Distinct cli.operation.name values kept per tenant; past it, new ones
+	// are stored as "other" (internal/otlp/operations.go).
+	MaxOperationNamesPerTenant int `koanf:"max_operation_names_per_tenant"`
 	// Distinct values kept per (counter or measure name, dimension key); past
 	// it, new ones are stored as "other" inside the tuple
 	// (internal/otlp/dims.go).
@@ -86,6 +89,7 @@ func publicDefaults() map[string]any {
 		"public.max_metric_dims":                   3,
 		"public.max_value_names_per_tenant":        100,
 		"public.max_value_labels_per_name":         50,
+		"public.max_operation_names_per_tenant":    200,
 		"public.max_dim_values_per_key":            50,
 
 		"public.api_key_cache_ttl":        defaultCacheTTL,

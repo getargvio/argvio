@@ -1566,3 +1566,117 @@ func TestProcessLogs_TracksServiceRuns_Live(t *testing.T) {
 		t.Errorf("implausible peak RSS stored on %d log rows (%v)", stored, err)
 	}
 }
+
+func TestProcessMetrics_Operations_Live(t *testing.T) {
+	pipeline, pool, tenantID := setupPipeline(t, "basic", consent.ModeStrip)
+	pipeline.Bounds.MaxOperationNamesPerTenant = 2
+	ctx := context.Background()
+	now := time.Now()
+	bounds := []float64{1, 5, 10, 50, 100, 500, 1000, 5000, 10000, 60000, 300000}
+
+	md := pmetric.NewMetrics()
+	rm := md.ResourceMetrics().AppendEmpty()
+	rm.Resource().Attributes().PutStr("cli.analytics.tier", "basic")
+	rm.Resource().Attributes().PutStr("service.name", "mysrv")
+	m := rm.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+	m.SetName("cli.operation.duration")
+	m.SetUnit("ms")
+	m.SetEmptyHistogram().SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+	add := func(version, name, outcome string, calls uint64) {
+		dp := m.Histogram().DataPoints().AppendEmpty()
+		dp.SetTimestamp(pcommon.NewTimestampFromTime(now))
+		dp.SetCount(calls)
+		dp.SetSum(float64(calls) * 60)
+		dp.SetMin(60)
+		dp.SetMax(60)
+		dp.ExplicitBounds().FromRaw(bounds)
+		counts := make([]uint64, 12)
+		counts[4] = calls // (50, 100]
+		dp.BucketCounts().FromRaw(counts)
+		dp.Attributes().PutStr("cli.version", version)
+		dp.Attributes().PutStr("cli.operation.name", name)
+		dp.Attributes().PutStr("cli.operation.kind", "http")
+		dp.Attributes().PutStr("cli.operation.outcome", outcome)
+		dp.Attributes().PutStr("cli.install_id", "inst-1")
+	}
+	add("a", "GET /users/{id}", "ok", 10)
+	add("b", "GET /users/{id}", "server_error", 2)
+	add("c", "POST /users", "ok", 5)
+	add("c2", "POST /users", "client_error", 1)
+	add("d", "GET /health", "ok", 1)   // third name, least sent: past the cap of 2
+	add("e", "GET /users/42", "ok", 1) // a raw path
+	add("f", "bad name!", "ok", 1)     // fails the pattern: rejected (required)
+
+	accepted, rejected, _, err := pipeline.ProcessMetrics(ctx, md)
+	if err != nil || accepted != 6 || rejected != 1 {
+		t.Fatalf("ProcessMetrics accepted=%d rejected=%d err=%v, want 6 and 1", accepted, rejected, err)
+	}
+	stored := map[string]string{}
+	rows, err := pool.Query(ctx, `SELECT cli_version, datapoint_attributes ->> 'cli.operation.name' FROM metrics WHERE tenant_id = $1`, tenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var v, n string
+		if err := rows.Scan(&v, &n); err != nil {
+			t.Fatal(err)
+		}
+		stored[v] = n
+	}
+	rows.Close()
+	want := map[string]string{"a": "GET /users/{id}", "b": "GET /users/{id}", "c": "POST /users", "d": "other", "e": "other"}
+	for v, n := range want {
+		if stored[v] != n {
+			t.Errorf("version %s stored as %q, want %q", v, stored[v], n)
+		}
+	}
+	var folded int64
+	if err := pool.QueryRow(ctx, `SELECT folded_names FROM operation_overflow WHERE tenant_id = $1`, tenantID).Scan(&folded); err != nil || folded != 1 {
+		t.Errorf("folded names = %d (%v), want 1 (the raw path is not a cap fold)", folded, err)
+	}
+
+	for _, cagg := range []string{"cagg_operations_hourly", "cagg_operations_daily"} {
+		if _, err := pool.Exec(ctx, `CALL refresh_continuous_aggregate($1, NULL, NULL)`, cagg); err != nil {
+			t.Fatalf("refresh %s: %v", cagg, err)
+		}
+	}
+	scope, _ := storage.NewTenantScope(tenantID)
+	qb := storage.NewQueryBuilder(pool)
+	f := storage.Filters{Time: storage.TimeRange{From: now.Add(-48 * time.Hour), To: now.Add(time.Hour)}}
+	list, err := qb.Operations(ctx, scope, f, nil)
+	if err != nil {
+		t.Fatalf("Operations: %v", err)
+	}
+	if len(list.Operations) != 3 || list.Operations[0].Name != "GET /users/{id}" || list.Operations[0].Kind != "http" {
+		t.Fatalf("operations = %+v", list.Operations)
+	}
+	top := list.Operations[0]
+	if top.Calls != 12 || top.ServerErrors != 2 || top.ErrorRate == nil || *top.ErrorRate < 0.16 || *top.ErrorRate > 0.17 {
+		t.Errorf("top = %+v", top.OperationStats)
+	}
+	if top.P50 == nil || *top.P50 != 60 || top.Installs == nil || *top.Installs != 1 {
+		t.Errorf("top p50 = %v installs = %v, want 60 and 1", fmtPtr(top.P50), fmtPtr(top.Installs))
+	}
+	if post := list.Operations[1]; post.ClientErrors != 1 || post.ClientErrorRate == nil || *post.ClientErrorRate != 1.0/6 {
+		t.Errorf("POST /users = %+v", post.OperationStats)
+	}
+	if list.Overflow.FoldedNames != 1 {
+		t.Errorf("overflow = %+v", list.Overflow)
+	}
+
+	detail, err := qb.OperationSeries(ctx, scope, f, []string{"http"}, "GET /users/{id}", storage.BucketHour)
+	if err != nil || detail.Stats.Calls != 12 || len(detail.Series) != 1 || detail.Series[0].Calls != 12 {
+		t.Errorf("detail = %+v (%v)", detail, err)
+	}
+	none, err := qb.OperationSeries(ctx, scope, f, []string{"grpc"}, "GET /users/{id}", storage.BucketDay)
+	if err != nil || none.Stats.Calls != 0 || len(none.Series) != 0 || none.Stats.ErrorRate != nil {
+		t.Errorf("kind=grpc detail = %+v (%v), want empty", none, err)
+	}
+}
+
+func fmtPtr[T any](p *T) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}

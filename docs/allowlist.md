@@ -522,6 +522,47 @@ What the server does with them:
 `GET /v1/metrics/runtime` and `GET /v1/metrics/runtime/series` read the runs;
 see `openapi/openapi.yaml`.
 
+## Operations (`cli.operation.duration`)
+
+> **Warning: operation names are accepted at the `anonymous` tier.** A name must
+> be a **template from the product's code or router** (`GET /users/{id}`,
+> `textDocument/hover`, `/pkg.Service/Method`, `job.reindex`), never a concrete
+> request path, a query string, a host name or anything a caller sent. The SDK
+> does not scrub it.
+
+Inside a long-running process the unit of work is an operation, not a command.
+`cli.operation.duration` reports them without one record per request: the SDK
+aggregates calls in the process and exports a **delta histogram** periodically,
+in milliseconds, with exactly the `cli.measure` bounds.
+
+| Attribute | Tier | Rule |
+|---|---|---|
+| `cli.operation.name` | `anonymous` | Required. Up to 128 characters matching `^[A-Za-z0-9/][A-Za-z0-9 ._/{}:*-]*$`: letters, digits, space, `.`, `_`, `/`, `{`, `}`, `:`, `*` and `-`. Requests matching no route are reported as `unmatched`. |
+| `cli.operation.kind` | `anonymous` | `http`, `grpc`, `rpc`, `job`, `event` or `other`. |
+| `cli.operation.outcome` | `anonymous` | `ok`, `client_error` (the caller was at fault: HTTP 4xx), `server_error` (the process failed: HTTP 5xx) or `canceled`. |
+| `cli.install_id` | `basic` | For the number of installs using an operation. |
+| `cli.command.name`, `cli.version`, `cli.os`, `cli.arch`, `cli.is_ci` | `anonymous` | As on other metrics. |
+
+What the server enforces:
+
+1. **Shape.** As for `cli.measure`: delta temporality, unit `ms`, the fixed
+   bounds, and consistent counts. A point whose name fails the pattern is
+   rejected, since the name is required.
+2. **Templates, not paths.** A name with a segment (split on `/`, space and
+   `:`) that is all digits, a UUID or a hex string of 16 characters or more
+   with a digit in it is stored as `other`, and a warning is logged: it means
+   a raw path was sent instead of its route. `v2` or `deadbeef` stay as they
+   are.
+3. **Cardinality.** At most `public.max_operation_names_per_tenant` distinct
+   names per tenant (default 200, overridable per tenant with
+   `argvio tenant config --max-operation-names`), kept in `operation_names`. A
+   new name past the cap is stored as `other` and counted in
+   `operation_overflow`, as for vendor counters.
+
+`GET /v1/metrics/operations` lists them with calls, error rate (server errors
+over calls), client error rate, latency percentiles and installs; with `name`
+it returns one operation and its series.
+
 ## Worked example: adding a new supported log event
 
 Say a tenant's SDK wants to emit `cli.plugin.loaded` with the plugin name

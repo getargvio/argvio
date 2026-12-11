@@ -85,6 +85,9 @@ func (r Root) ValidatePublic() error {
 	if r.Public.MaxValueNamesPerTenant <= 0 || r.Public.MaxValueLabelsPerName <= 0 {
 		errs = append(errs, "public.max_value_names_per_tenant and max_value_labels_per_name must be > 0")
 	}
+	if r.Public.MaxOperationNamesPerTenant <= 0 {
+		errs = append(errs, "public.max_operation_names_per_tenant must be > 0")
+	}
 	if r.Public.MaxDimValuesPerKey <= 0 {
 		errs = append(errs, "public.max_dim_values_per_key must be > 0")
 	}

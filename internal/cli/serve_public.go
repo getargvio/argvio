@@ -132,6 +132,7 @@ func runPublic(cfg *config.Root, log *slog.Logger) error {
 		MaxValueNamesPerTenant:        cfg.Public.MaxValueNamesPerTenant,
 		MaxValueLabelsPerName:         cfg.Public.MaxValueLabelsPerName,
 		MaxDimValuesPerKey:            cfg.Public.MaxDimValuesPerKey,
+		MaxOperationNamesPerTenant:    cfg.Public.MaxOperationNamesPerTenant,
 		MetricCatalogCacheTTL:         cfg.Public.MetricCatalogCacheTTL,
 	}
 

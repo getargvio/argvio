@@ -27,6 +27,7 @@ type Bounds struct {
 	MaxValueNamesPerTenant        int
 	MaxValueLabelsPerName         int
 	MaxDimValuesPerKey            int
+	MaxOperationNamesPerTenant    int
 	// MetricCatalogCacheTTL bounds how stale a tenant's cached catalog
 	// rules may be; zero uses a minute.
 	MetricCatalogCacheTTL time.Duration
