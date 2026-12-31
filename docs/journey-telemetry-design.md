@@ -179,7 +179,8 @@ Endpoints, both tenant-scoped and not time-bucketed:
 A user retrying a failing command looks, per run, like an independent
 invocation. `GET /v1/metrics/retries` tells them apart from the same raw
 `cli.command.completed` logs as sessions: one `cli.install_id`, one command
-name, runs in time order. A run **failed** when its exit code is non-zero.
+name, runs in time order. A run **failed** when its
+declared outcome is `failure` or, without one, its exit code is non-zero.
 
 - **Window W**: `storage.RetryWindow`, 10 minutes, or `window_seconds` (1 to
   3600). Every comparison against W is inclusive: a rerun exactly W after a

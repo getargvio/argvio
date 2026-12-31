@@ -132,6 +132,7 @@ func (p *Pipeline) buildLogRow(rec plog.LogRecord, scope pcommon.Instrumentation
 		Arch:               promo.Arch,
 		CommandName:        promo.CommandName,
 		ExitCode:           promo.ExitCode,
+		Outcome:            promo.Outcome,
 		IsCI:               promo.IsCI,
 		BinarySizeBytes:    foot.BinarySizeBytes,
 		StartupMs:          foot.StartupMs,

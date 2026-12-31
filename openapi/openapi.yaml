@@ -576,6 +576,10 @@ paths:
       - $ref: "#/components/parameters/TenantHeader"
     get:
       summary: Error rate over time, per command
+      description: >
+        A run counts as an error when the CLI declared its outcome a failure
+        (cli.command.outcome) or, without a declared outcome, when its exit
+        code isn't 0. Exit codes themselves are in /v1/metrics/exit-codes.
       operationId: errorRateSeries
       parameters:
         - $ref: "#/components/parameters/From"
@@ -2407,7 +2411,8 @@ paths:
       description: >
         Per command, how often a failed run was retried and how many installs
         keep failing it. A run is a cli.command.completed; it failed when its
-        exit code is non-zero. A failure was retried when the same install ran
+        declared outcome says so or, without one, when its exit code is
+        non-zero. A failure was retried when the same install ran
         the same command again at most window_seconds after it (inclusive),
         whatever the outcome of that run. A retry sequence is a failure and the
         runs that follow, each within the window of a failed run before it; a
@@ -3202,6 +3207,7 @@ components:
         status_message: { type: string, nullable: true }
         command_name: { type: string, nullable: true }
         exit_code: { type: integer, nullable: true }
+        outcome: { type: string, enum: [success, failure], description: "Declared by the CLI; absent when it leaves it to the exit code (non-zero is a failure)." }
         cli_version: { type: string, nullable: true }
         os: { type: string, nullable: true }
         arch: { type: string, nullable: true }
@@ -3226,6 +3232,7 @@ components:
         status_message: { type: string, nullable: true }
         command_name: { type: string, nullable: true }
         exit_code: { type: integer, nullable: true }
+        outcome: { type: string, enum: [success, failure], description: "Declared by the CLI; absent when it leaves it to the exit code (non-zero is a failure)." }
         cli_version: { type: string, nullable: true }
         os: { type: string, nullable: true }
         arch: { type: string, nullable: true }
@@ -3908,7 +3915,7 @@ components:
       type: object
       properties:
         command_name: { type: string, nullable: true }
-        failed_count: { type: integer, description: Completions with a non-zero exit code }
+        failed_count: { type: integer, description: "Completions that failed: declared outcome `failure`, or no declared outcome and a non-zero exit code" }
         retried_count: { type: integer, description: Failures followed by another run of the command by the same install within the window }
         retry_rate: { type: number, description: retried_count / failed_count }
         retry_sequences: { type: integer, description: Failures together with the retries that follow them }

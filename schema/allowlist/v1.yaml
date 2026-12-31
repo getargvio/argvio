@@ -92,6 +92,16 @@ attributes:
     sensitive: false
     description: Process exit code.
 
+  cli.command.outcome:
+    type: string
+    enum: [success, failure]
+    min_tier: anonymous
+    sensitive: false
+    description: >
+      Whether the run did its job, declared by a CLI whose exit code doesn't
+      say it: a scanner that exits 1 because it found something succeeded.
+      Omit it to let the exit code decide (non-zero is a failure).
+
   cli.command.duration_ms:
     type: int
     min_tier: anonymous
@@ -794,6 +804,7 @@ spans:
     allowed_attributes:
       - cli.command.name
       - cli.command.exit_code
+      - cli.command.outcome
       - cli.command.duration_ms
       - cli.process.peak_rss_bytes
       - cli.process.cpu_time_ms
@@ -849,6 +860,7 @@ logs:
     allowed_attributes:
       - cli.command.name
       - cli.command.exit_code
+      - cli.command.outcome
       - cli.command.duration_ms
       - cli.version
       - cli.os

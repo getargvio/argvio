@@ -118,6 +118,7 @@ func (p *Pipeline) buildTraceRow(span ptrace.Span, scope pcommon.Instrumentation
 		Arch:               promo.Arch,
 		CommandName:        promo.CommandName,
 		ExitCode:           promo.ExitCode,
+		Outcome:            promo.Outcome,
 		IsCI:               promo.IsCI,
 		PeakRSSBytes:       use.PeakRSSBytes,
 		CPUTimeMs:          use.CPUTimeMs,

@@ -62,7 +62,7 @@ type RetryPoint struct {
 //     consecutive failures lie within window of each other, first to last.
 //
 // Only completions with a cli.install_id (basic consent tier or above), a
-// command name and an exit code are seen. The command, cli_version, os, arch
+// command name and an exit code or a declared outcome are seen. The command, cli_version, os, arch
 // and is_ci filters pick the runs the chains are built from, so a filter
 // that drops some runs can hide a retry; exit_code and attr filters don't
 // apply. f.Limit and f.Offset page the commands, most failures first.
@@ -78,9 +78,9 @@ func (q *QueryBuilder) Retries(ctx context.Context, scope TenantScope, f Filters
 
 	sql := fmt.Sprintf(`
 WITH events AS (
-	SELECT log_attributes ->> 'cli.install_id' AS install_id, command_name, time, id, exit_code <> 0 AS failed
+	SELECT log_attributes ->> 'cli.install_id' AS install_id, command_name, time, id, `+failedExpr+` AS failed
 	FROM logs
-	WHERE %[1]s AND command_name IS NOT NULL AND exit_code IS NOT NULL
+	WHERE %[1]s AND command_name IS NOT NULL AND (exit_code IS NOT NULL OR outcome IS NOT NULL)
 ),
 linked AS (
 	SELECT install_id, command_name, time, id, failed,

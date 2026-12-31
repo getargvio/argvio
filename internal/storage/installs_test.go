@@ -44,7 +44,7 @@ func ev(at time.Time, version string) InstallEvent {
 
 func completed(at time.Time, version string, exit int32) InstallEvent {
 	e := ev(at, version)
-	e.Completed, e.ExitCode = true, &exit
+	e.Completed, e.Succeeded = true, exit == 0
 	return e
 }
 

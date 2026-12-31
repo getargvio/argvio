@@ -56,6 +56,7 @@ type TraceRow struct {
 	Arch        *string
 	CommandName *string
 	ExitCode    *int32
+	Outcome     *string // declared by the CLI; nil = the exit code decides
 	IsCI        *bool
 	ConsentTier string
 
@@ -86,6 +87,7 @@ type LogRow struct {
 	Arch        *string
 	CommandName *string
 	ExitCode    *int32
+	Outcome     *string // declared by the CLI; nil = the exit code decides
 	IsCI        *bool
 	ConsentTier string
 

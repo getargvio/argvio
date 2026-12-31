@@ -44,6 +44,9 @@ indexed columns:
 
 `tenant_id`, `time`, `cli_version`, `os`, `arch`, `command_name`,
 `exit_code`, `is_ci`, `consent_tier` — present on all three tables.
+`traces` and `logs` also promote `outcome` (`cli.command.outcome`, NULL when the
+CLI leaves it to the exit code).
+
 `traces` additionally promotes `peak_rss_bytes` and `cpu_time_ms` (process
 resource usage, `migrations/0009`) so a rollup can sketch them; `NULL` means
 "not reported". Ingest (`internal/otlp/usage.go`) stores zero, negative and
@@ -117,6 +120,7 @@ the flag, so a migration that does so must set it again
 |---|---|---|---|
 | `cagg_command_stats_hourly` | `traces` (`cli.command.*` / `cli.subcommand.*` spans) | tenant × command × cli_version × os × arch × is_ci × hour | `LatencyPercentiles`, `ErrorRateSeries`, `CommandFrequency`, `CISplit` (bucket=hour) |
 | `cagg_command_stats_daily` | `cagg_command_stats_hourly` (hierarchical) | same, × day | same four, bucket=day/week/month — avoids rescanning raw `traces` for wide-range dashboard queries; week/month re-bucket this at query time (`internal/storage/query.go`'s `rebucket`) rather than materializing yet another rollup |
+| `cagg_command_outcomes_hourly` / `_daily` (`migrations/0028`) | `traces` (same spans as above) whose declared `outcome` contradicts the exit code | same as `cagg_command_stats_*` | `error_correction` to add to `error_count`; the views `command_stats_hourly` / `command_stats_daily` union both, and are what `ErrorRateSeries` reads |
 | `cagg_exit_codes_hourly` (`migrations/0005`) | `traces` (same spans as above) | tenant × command × cli_version × os × arch × is_ci × exit_code × hour | `ExitCodeDistribution` — the command-stats rollups above only carry an errored/not-errored count, not a per-exit-code breakdown, hence a separate rollup rather than adding a column to `cagg_command_stats_*` |
 | `cagg_command_resources_hourly` (`migrations/0009`) | `traces` (same spans as above) | tenant × command × cli_version × os × arch × is_ci × hour | `ResourceUsage` (bucket=hour): `percentile_agg` sketches of `peak_rss_bytes` / `cpu_time_ms` plus how many runs reported each. A separate rollup rather than new columns on `cagg_command_stats_*`, for the same reason as `cagg_exit_codes_hourly` |
 | `cagg_command_resources_daily` | `cagg_command_resources_hourly` (hierarchical) | same, × day | `ResourceUsage`, bucket=day/week/month |

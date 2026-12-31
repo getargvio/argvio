@@ -79,7 +79,7 @@ func TestInstallQueries_Live(t *testing.T) {
 			x.InstallMeth = methods[e.install]
 		}
 		if e.completed {
-			x.ExitCode = &e.exit
+			x.Succeeded = *(&e.exit) == 0
 		}
 		in = append(in, x)
 	}

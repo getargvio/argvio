@@ -81,7 +81,7 @@ func TestInstalls_Live(t *testing.T) {
 	event := func(tenantID uuid.UUID, id string, at time.Time, version string, completed bool, exit int32) InstallEvent {
 		e := InstallEvent{TenantID: tenantID, InstallID: id, At: at, Version: sp(version), Completed: completed}
 		if completed {
-			e.ExitCode = &exit
+			e.Succeeded = exit == 0
 		}
 		return e
 	}

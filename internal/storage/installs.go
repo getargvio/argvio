@@ -29,7 +29,7 @@ type InstallEvent struct {
 	OS          *string
 	Arch        *string
 	Completed   bool   // a cli.command.completed event (otherwise a session start)
-	ExitCode    *int32 // only meaningful when Completed
+	Succeeded   bool   // only meaningful when Completed
 	InstallMeth string // only set on session starts
 }
 
@@ -48,7 +48,7 @@ func InstallEventFromLog(r LogRow) (InstallEvent, bool) {
 	return InstallEvent{
 		TenantID: r.TenantID, InstallID: id, At: r.Time,
 		Version: r.CLIVersion, OS: r.OS, Arch: r.Arch,
-		Completed: r.EventName == eventCommandCompleted, ExitCode: r.ExitCode,
+		Completed: r.EventName == eventCommandCompleted, Succeeded: succeeded(r.Outcome, r.ExitCode),
 		InstallMeth: method,
 	}, true
 }
@@ -136,7 +136,7 @@ func planInstall(existing *installState, events []InstallEvent) (installState, [
 		}
 		if e.Completed {
 			st.FirstCommandAt = earliest(st.FirstCommandAt, e.At)
-			if e.ExitCode != nil && *e.ExitCode == 0 {
+			if e.Succeeded {
 				st.FirstSuccessAt = earliest(st.FirstSuccessAt, e.At)
 			}
 		}
@@ -273,7 +273,7 @@ const backfillChunk = 2000
 func BackfillInstalls(ctx context.Context, pool *pgxpool.Pool, since time.Time) (int64, error) {
 	rows, err := pool.Query(ctx, `
 SELECT tenant_id, log_attributes ->> 'cli.install_id', time, cli_version, os, arch,
-       event_name = 'cli.command.completed', exit_code, coalesce(log_attributes ->> 'cli.install.method', '')
+       event_name = 'cli.command.completed', coalesce(NOT (`+failedExpr+`), false), coalesce(log_attributes ->> 'cli.install.method', '')
 FROM logs
 WHERE time >= $1
   AND event_name IN ('cli.session.started', 'cli.command.completed')
@@ -298,7 +298,7 @@ ORDER BY time ASC`, since)
 	for rows.Next() {
 		var e InstallEvent
 		if err := rows.Scan(&e.TenantID, &e.InstallID, &e.At, &e.Version, &e.OS, &e.Arch,
-			&e.Completed, &e.ExitCode, &e.InstallMeth); err != nil {
+			&e.Completed, &e.Succeeded, &e.InstallMeth); err != nil {
 			return total, fmt.Errorf("storage: backfill installs: scan: %w", err)
 		}
 		if e.InstallID == "" {
