@@ -153,6 +153,56 @@ func TestProcessTraces_Live(t *testing.T) {
 	}
 }
 
+// A run's steps and its default flags are stored; a step value that isn't an
+// identifier is dropped, not the step.
+func TestProcessTraces_Steps_Live(t *testing.T) {
+	pipeline, pool, tenantID := setupPipeline(t, "full", consent.ModeStrip)
+	ctx := context.Background()
+	now := time.Now()
+
+	td := ptrace.NewTraces()
+	rs := td.ResourceSpans().AppendEmpty()
+	rs.Resource().Attributes().PutStr("cli.analytics.tier", "basic")
+	spans := rs.ScopeSpans().AppendEmpty().Spans()
+	add := func(name string) ptrace.Span {
+		s := spans.AppendEmpty()
+		s.SetTraceID(pcommon.TraceID(uuid.New()))
+		s.SetSpanID(pcommon.SpanID([]byte(name)[len(name)-8:]))
+		s.SetName(name)
+		s.SetStartTimestamp(pcommon.NewTimestampFromTime(now))
+		s.SetEndTimestamp(pcommon.NewTimestampFromTime(now.Add(time.Second)))
+		return s
+	}
+	command := add("cli.command.scan")
+	command.Attributes().PutStr("cli.command.name", "scan")
+	command.Attributes().PutEmptySlice("cli.flag.defaults").AppendEmpty().SetStr("rate")
+	step := add("cli.step.jwt.alg_none")
+	step.Attributes().PutStr("cli.step.name", "jwt.alg_none")
+	step.Attributes().PutStr("cli.step.status", "error")
+	step.Attributes().PutStr("cli.step.reason", "dial tcp: secret.example")
+	step.Attributes().PutInt("cli.step.runs", 3)
+	step.Attributes().PutEmptySlice("cli.step.findings").AppendEmpty().SetStr("jwt-alg-none")
+
+	accepted, rejected, sample, err := pipeline.ProcessTraces(ctx, td)
+	if err != nil || accepted != 2 || rejected != 0 {
+		t.Fatalf("accepted=%d rejected=%d (sample=%q) err=%v, want 2/0", accepted, rejected, sample, err)
+	}
+	for name, want := range map[string]string{
+		"cli.command.scan":      `{"cli.flag.defaults": ["rate"]}`,
+		"cli.step.jwt.alg_none": `{"cli.step.name": "jwt.alg_none", "cli.step.runs": 3, "cli.step.status": "error", "cli.step.findings": ["jwt-alg-none"]}`,
+	} {
+		var same bool
+		var got string
+		if err := pool.QueryRow(ctx, `SELECT span_attributes = $3::jsonb, span_attributes::text FROM traces WHERE tenant_id=$1 AND span_name=$2`,
+			tenantID, name, want).Scan(&same, &got); err != nil {
+			t.Fatalf("scan %s: %v", name, err)
+		}
+		if !same {
+			t.Errorf("%s attributes = %s, want %s", name, got, want)
+		}
+	}
+}
+
 func TestProcessTraces_TierStripping_Live(t *testing.T) {
 	// Tenant ceiling is "basic" with strip mode; the SDK declares "full" and
 	// sends args.raw (optin_plus-only). Expect: record accepted, effective

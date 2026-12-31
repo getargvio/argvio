@@ -109,6 +109,15 @@ func TestGetTrace_Live(t *testing.T) {
 		t.Errorf("other tenant got %+v", theirs)
 	}
 
+	// The list shows the run once, not once more per step.
+	runs, err := qb.ListTraces(ctx, scope, Filters{Time: TimeRange{From: at.Add(-time.Minute), To: at.Add(time.Minute)}, Limit: 10})
+	if err != nil {
+		t.Fatalf("ListTraces: %v", err)
+	}
+	if len(runs) != 1 || runs[0].SpanID != rootID {
+		t.Errorf("runs = %+v, want the command span only", runs)
+	}
+
 	if _, err := qb.GetTrace(ctx, scope, strings.Repeat("0", 32)); !errors.Is(err, ErrTraceNotFound) {
 		t.Errorf("unknown trace: err = %v, want ErrTraceNotFound", err)
 	}

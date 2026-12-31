@@ -129,7 +129,9 @@ paths:
         Drill-down query behind the aggregate endpoints below. Paginated,
         newest first. For dashboard-scale time series, use
         /v1/metrics/latency, /v1/metrics/error-rate, or
-        /v1/metrics/command-frequency instead of paging through this.
+        /v1/metrics/command-frequency instead of paging through this. The
+        steps of a run (`cli.step.*` spans) are left out; read them with
+        /v1/traces/{trace_id}.
       operationId: listTraces
       parameters:
         - $ref: "#/components/parameters/From"
@@ -197,7 +199,8 @@ paths:
       summary: One command run, as a trace
       description: >
         Every span recorded under the trace id (oldest first, so the command's
-        root span leads) with its attributes and resource usage, plus the log
+        root span leads) with its attributes and resource usage, including the
+        steps the command reported (`cli.step.*` spans), plus the log
         events emitted during the run (invocation, help view, error, ...).
         Bounded by data retention: raw spans are kept for 30 days, logs for 90.
         Event bodies are present only at the `full` consent tier or above.

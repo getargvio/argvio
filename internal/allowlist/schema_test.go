@@ -262,6 +262,61 @@ func TestErrorReasonAttribute(t *testing.T) {
 	}
 }
 
+// Steps are accepted at every tier, so each vendor-chosen value must be held
+// to the identifier pattern, list items included.
+func TestStepSpan(t *testing.T) {
+	s := loadRealSchema(t)
+	span, ok := s.MatchingSpanDef("cli.step.jwt.alg_none")
+	if !ok {
+		t.Fatal("expected cli.step.* span to be defined")
+	}
+	allowed := AllowedSet(span.AllowedAttributes)
+	for key, value := range map[string]struct{ good, bad any }{
+		"cli.step.name":           {"jwt.alg_none", "GET /users"},
+		"cli.step.status":         {"skipped", "exploded"},
+		"cli.step.reason":         {"over-budget", "dial tcp 10.0.0.1: refused"},
+		"cli.step.runs":           {int64(3), "3"},
+		"cli.step.failed_runs":    {int64(1), "1"},
+		"cli.step.requests":       {int64(12), "12"},
+		"cli.step.findings":       {[]string{"jwt-alg-none"}, []string{"jwt-alg-none", "https://target.example"}},
+		"cli.step.clean_findings": {[]string{"cors"}, []string{"Has Space"}},
+	} {
+		def, ok := s.AttrDefFor(key)
+		if !ok || !s.IsAllowed(allowed, key) {
+			t.Errorf("%s should be defined and allowed on cli.step.*", key)
+			continue
+		}
+		if def.MinTier != "anonymous" {
+			t.Errorf("%s min_tier = %s, want anonymous", key, def.MinTier)
+		}
+		if err := CheckAttribute(def, value.good); err != nil {
+			t.Errorf("%s: %v rejected: %v", key, value.good, err)
+		}
+		if err := CheckAttribute(def, value.bad); err == nil {
+			t.Errorf("%s: %v accepted", key, value.bad)
+		}
+	}
+	for _, key := range []string{"cli.flag.names", "cli.flag.defaults", "cli.install_id", "cli.args.raw"} {
+		if s.IsAllowed(allowed, key) {
+			t.Errorf("%s should not be allowed on cli.step.*", key)
+		}
+	}
+}
+
+// The flags left at their default sit next to the ones set, on the command
+// span only and at the same tier.
+func TestFlagDefaultsAttribute(t *testing.T) {
+	s := loadRealSchema(t)
+	def, ok := s.AttrDefFor("cli.flag.defaults")
+	if !ok || def.MinTier != "basic" || def.MaxItems < 128 {
+		t.Fatalf("cli.flag.defaults = %+v, want a basic-tier list with room for every flag of a command", def)
+	}
+	span, _ := s.MatchingSpanDef("cli.command.deploy")
+	if !s.IsAllowed(AllowedSet(span.AllowedAttributes), "cli.flag.defaults") {
+		t.Error("cli.command.* span should allow cli.flag.defaults")
+	}
+}
+
 func TestPatternValidatedAtLoad(t *testing.T) {
 	base := `
 schema_version: 1
@@ -275,7 +330,7 @@ attributes:
 	for _, c := range []struct {
 		typ, pattern, wantErr string
 	}{
-		{"int", "^[0-9]+$", "only supported on type string"},
+		{"int", "^[0-9]+$", "only supported on types string"},
 		{"string", "([", "invalid pattern"},
 	} {
 		_, err := Parse([]byte(fmt.Sprintf(base, c.typ, c.pattern)))
@@ -283,8 +338,10 @@ attributes:
 			t.Errorf("type %s pattern %q: err = %v, want %q", c.typ, c.pattern, err, c.wantErr)
 		}
 	}
-	if _, err := Parse([]byte(fmt.Sprintf(base, "string", "^[a-z]+$"))); err != nil {
-		t.Errorf("valid pattern: %v", err)
+	for _, typ := range []string{"string", "string_array"} {
+		if _, err := Parse([]byte(fmt.Sprintf(base, typ, "^[a-z]+$"))); err != nil {
+			t.Errorf("valid pattern on %s: %v", typ, err)
+		}
 	}
 }
 

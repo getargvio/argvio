@@ -116,10 +116,42 @@ dropped.
 
 | Tier | Adds |
 |---|---|
-| `anonymous` | Aggregate-only shape: `cli.command.name`, `cli.command.exit_code`, `cli.command.duration_ms`, `cli.version`, `cli.os`, `cli.arch`, `cli.is_ci`, vendor counters (`cli.counter.name`, `cli.counter.label`; **see the warning under "Vendor counters"**) and vendor durations (`cli.measure.name`, `cli.measure.label`; **see "Vendor measures"**). |
-| `basic` | Opaque `cli.session_id`/`cli.install_id` (random UUIDs, not identity-linked), `cli.flag.names` (names only, not values), shell/terminal metadata, the coarse `cli.error.type` category and the vendor's finer `cli.error.reason` (see below), and process resource usage on the command span (`cli.process.peak_rss_bytes`, `cli.process.cpu_time_ms`), and build footprint on `cli.session.started` (`cli.binary.size_bytes`, `cli.startup.duration_ms`), and the environment of a session on `cli.session.started` (`cli.shell`, `cli.terminal`, `cli.stdout.is_tty`, `cli.runtime.name`/`version`, `cli.config.customized_count`, `cli.auth.state`; `GET /v1/metrics/session-environment`)., and the nearest known command to a mistyped one on `cli.command.unknown` (`cli.command.suggestion`; see "Unknown commands"; the event itself is accepted at `anonymous` as a bare count). |
+| `anonymous` | Aggregate-only shape: `cli.command.name`, `cli.command.exit_code`, `cli.command.duration_ms`, `cli.version`, `cli.os`, `cli.arch`, `cli.is_ci`, vendor counters (`cli.counter.name`, `cli.counter.label`; **see the warning under "Vendor counters"**) and vendor durations (`cli.measure.name`, `cli.measure.label`; **see "Vendor measures"**), and the steps of a run (`cli.step.*`; **see "Steps"**). |
+| `basic` | Opaque `cli.session_id`/`cli.install_id` (random UUIDs, not identity-linked), `cli.flag.names` and `cli.flag.defaults` (names only, not values), shell/terminal metadata, the coarse `cli.error.type` category and the vendor's finer `cli.error.reason` (see below), and process resource usage on the command span (`cli.process.peak_rss_bytes`, `cli.process.cpu_time_ms`), and build footprint on `cli.session.started` (`cli.binary.size_bytes`, `cli.startup.duration_ms`), and the environment of a session on `cli.session.started` (`cli.shell`, `cli.terminal`, `cli.stdout.is_tty`, `cli.runtime.name`/`version`, `cli.config.customized_count`, `cli.auth.state`; `GET /v1/metrics/session-environment`)., and the nearest known command to a mistyped one on `cli.command.unknown` (`cli.command.suggestion`; see "Unknown commands"; the event itself is accepted at `anonymous` as a bare count). |
 | `full` | Error diagnostics (`cli.error.message`/`stacktrace`), the full allowlisted attribute set for allowed events. |
 | `optin_plus` | Fields marked `sensitive: true` explicitly: `cli.args.raw`, `cli.env.vars`, `cli.host.name`, `cli.user.name`, `cli.path.raw`. Only accepted if **both** the tenant's ceiling is `optin_plus` and the record itself declares it. |
+
+## Flags (`cli.flag.names`, `cli.flag.defaults`)
+
+`cli.flag.names` lists the flags the user set. `cli.flag.defaults`, on the
+`cli.command.*` span only, lists the other flags the command accepts, which
+ran with their default. Together they are every flag of the run. Neither
+carries a value, not even a default one: a default can be computed on the
+user's machine (a home directory, an environment variable).
+
+## Steps (`cli.step.*` spans)
+
+A command that does several distinct things (the checks of a scan, the phases
+of a build) reports each as a span named `cli.step.<name>`, child of its
+`cli.command.*` span. The span's own times are the step's duration.
+
+| Attribute | Meaning |
+|---|---|
+| `cli.step.name` | which step |
+| `cli.step.status` | `ok`, `skipped` or `error` |
+| `cli.step.reason` | why it was skipped or failed |
+| `cli.step.runs`, `cli.step.failed_runs` | how often it ran and failed, when one span covers a step repeated over several items |
+| `cli.step.requests` | network requests sent |
+| `cli.step.findings`, `cli.step.clean_findings` | what it looked for and found, and looked for and did not find |
+
+They are accepted at `anonymous`, like vendor counters, so the same rule
+applies: every value is an identifier fixed in the CLI's code, never user
+input. The schema `pattern` drops anything else, for lists when any item
+fails it.
+
+`GET /v1/traces` lists runs and leaves steps out; `GET /v1/traces/{trace_id}`
+returns them. It returns at most 500 spans, so report a step repeated over
+many items as one span with `cli.step.runs`.
 
 ## Error reasons (`cli.error.reason`)
 

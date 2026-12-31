@@ -43,8 +43,9 @@ type AttrDef struct {
 	Enum      []string `yaml:"enum,omitempty"`
 	MaxLength int      `yaml:"max_length,omitempty"`
 	MaxItems  int      `yaml:"max_items,omitempty"`
-	// Pattern, if set, is a regular expression a string value must match
-	// in full (anchor it with ^...$). Compiled once by finalize.
+	// Pattern, if set, is a regular expression a string value, or every item
+	// of a string_array, must match in full (anchor it with ^...$). Compiled
+	// once by finalize.
 	Pattern string `yaml:"pattern,omitempty"`
 	// KeyPattern is required on, and only allowed on, an attribute family:
 	// a key ending in ".*" (e.g. "cli.dim.*") stands for every key with that
@@ -257,8 +258,8 @@ func (s *Schema) finalize() error {
 			return fmt.Errorf("allowlist: attribute %q references unknown min_tier %q", k, def.MinTier)
 		}
 		if def.Pattern != "" {
-			if def.Type != AttrString {
-				return fmt.Errorf("allowlist: attribute %q: pattern is only supported on type string", k)
+			if def.Type != AttrString && def.Type != AttrStringArray {
+				return fmt.Errorf("allowlist: attribute %q: pattern is only supported on types string and string_array", k)
 			}
 			re, err := regexp.Compile(def.Pattern)
 			if err != nil {
