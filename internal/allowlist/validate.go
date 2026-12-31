@@ -58,6 +58,13 @@ func CheckAttribute(def AttrDef, value any) error {
 				}
 			}
 		}
+		if def.pattern != nil {
+			for _, s := range arr {
+				if !def.pattern.MatchString(s) {
+					return fmt.Errorf("array item does not match pattern %s", def.Pattern)
+				}
+			}
+		}
 		return nil
 	default:
 		return fmt.Errorf("attribute %q has unknown declared type %q", def.Key, def.Type)

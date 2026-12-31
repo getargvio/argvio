@@ -276,6 +276,84 @@ attributes:
     sensitive: false
     description: Names of flags passed, values excluded.
 
+  cli.flag.defaults:
+    type: string_array
+    max_items: 256
+    max_length: 64
+    min_tier: basic
+    sensitive: false
+    description: >
+      Names of the flags the command accepts that were left at their default,
+      values excluded: with cli.flag.names, the full list of flags a run used.
+
+  # One step of a command run (a cli.step.* span): a check of a scan, a phase
+  # of a build. Same warning as cli.counter: names, reasons and findings must
+  # be identifiers fixed in the CLI's code, never user input.
+  cli.step.name:
+    type: string
+    max_length: 64
+    pattern: "^[a-z0-9][a-z0-9._-]*$"
+    min_tier: anonymous
+    sensitive: false
+    description: Which step of the command this is, e.g. "jwt.alg_none".
+
+  cli.step.status:
+    type: string
+    enum: [ok, skipped, error]
+    min_tier: anonymous
+    sensitive: false
+    description: >
+      How the step ended: "ok" when it did its work, whatever it found,
+      "skipped" when it had nothing to do, "error" when it could not finish.
+
+  cli.step.reason:
+    type: string
+    max_length: 64
+    pattern: "^[a-z0-9][a-z0-9._-]*$"
+    min_tier: anonymous
+    sensitive: false
+    description: >
+      Why the step was skipped or failed, e.g. "timeout" or "over-budget".
+      An identifier from the CLI's code, never the error text.
+
+  cli.step.runs:
+    type: int
+    min_tier: anonymous
+    sensitive: false
+    description: >
+      How many times the step ran within the command, for a step repeated over
+      several items and reported as one span. Skipped runs are not counted.
+
+  cli.step.failed_runs:
+    type: int
+    min_tier: anonymous
+    sensitive: false
+    description: How many of cli.step.runs ended in an error.
+
+  cli.step.requests:
+    type: int
+    min_tier: anonymous
+    sensitive: false
+    description: Network requests the step sent.
+
+  cli.step.findings:
+    type: string_array
+    max_items: 64
+    max_length: 64
+    pattern: "^[a-z0-9][a-z0-9._-]*$"
+    min_tier: anonymous
+    sensitive: false
+    description: What the step looked for and found, e.g. "sql-injection".
+
+  cli.step.clean_findings:
+    type: string_array
+    max_items: 64
+    max_length: 64
+    pattern: "^[a-z0-9][a-z0-9._-]*$"
+    min_tier: anonymous
+    sensitive: false
+    description: What the step looked for and did not find.
+
   cli.shell:
     type: string
     max_length: 32
@@ -725,6 +803,7 @@ spans:
       - cli.is_ci
       - cli.ci_provider
       - cli.flag.names
+      - cli.flag.defaults
       - cli.args.raw
 
   - name_pattern: "cli.subcommand.*"
@@ -734,6 +813,24 @@ spans:
       - cli.version
       - cli.os
       - cli.arch
+
+  # A step of a command run, child of its cli.command.* span. Left out of
+  # GET /v1/traces, which lists runs; served by GET /v1/traces/{trace_id}.
+  - name_pattern: "cli.step.*"
+    allowed_attributes:
+      - cli.step.name
+      - cli.step.status
+      - cli.step.reason
+      - cli.step.runs
+      - cli.step.failed_runs
+      - cli.step.requests
+      - cli.step.findings
+      - cli.step.clean_findings
+      - cli.version
+      - cli.os
+      - cli.arch
+      - cli.is_ci
+      - cli.ci_provider
 
 logs:
   - event_name: cli.command.invoked

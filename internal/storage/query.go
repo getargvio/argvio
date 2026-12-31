@@ -201,7 +201,12 @@ type TraceSummary struct {
 	CPUTimeMs    *int64 `json:"cpu_time_ms,omitempty"`
 }
 
-// ListTraces returns raw spans matching f, newest first, paginated. This is
+// stepSpanPattern matches the spans of a command's steps (LIKE syntax).
+const stepSpanPattern = "cli.step.%"
+
+// ListTraces returns raw spans matching f, newest first, paginated. The spans
+// of a command's steps are left out: one run can have hundreds, which would
+// push the runs themselves off the page. GetTrace returns them. This is
 // the drill-down query behind the aggregates — use LatencyPercentiles/
 // ErrorRateSeries/CommandFrequency for dashboard-scale queries instead of
 // paging through this for large ranges.
@@ -209,6 +214,7 @@ func (q *QueryBuilder) ListTraces(ctx context.Context, scope TenantScope, f Filt
 	pb := newScopedPredicates(scope, "tenant_id")
 	pb.add("time >= $%d", f.Time.From)
 	pb.add("time < $%d", f.Time.To)
+	pb.add("span_name NOT LIKE $%d", stepSpanPattern)
 	pb.addIfAnyStr("cli_version", f.CLIVersions)
 	pb.addIfAnyStr("os", f.OSes)
 	pb.addIfAnyStr("arch", f.Arches)
