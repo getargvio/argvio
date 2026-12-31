@@ -116,7 +116,7 @@ dropped.
 
 | Tier | Adds |
 |---|---|
-| `anonymous` | Aggregate-only shape: `cli.command.name`, `cli.command.exit_code`, `cli.command.duration_ms`, `cli.version`, `cli.os`, `cli.arch`, `cli.is_ci`, vendor counters (`cli.counter.name`, `cli.counter.label`; **see the warning under "Vendor counters"**) and vendor durations (`cli.measure.name`, `cli.measure.label`; **see "Vendor measures"**), and the steps of a run (`cli.step.*`; **see "Steps"**). |
+| `anonymous` | Aggregate-only shape: `cli.command.name`, `cli.command.exit_code`, `cli.command.outcome`, `cli.command.duration_ms`, `cli.version`, `cli.os`, `cli.arch`, `cli.is_ci`, vendor counters (`cli.counter.name`, `cli.counter.label`; **see the warning under "Vendor counters"**) and vendor durations (`cli.measure.name`, `cli.measure.label`; **see "Vendor measures"**), and the steps of a run (`cli.step.*`; **see "Steps"**). |
 | `basic` | Opaque `cli.session_id`/`cli.install_id` (random UUIDs, not identity-linked), `cli.flag.names` and `cli.flag.defaults` (names only, not values), shell/terminal metadata, the coarse `cli.error.type` category and the vendor's finer `cli.error.reason` (see below), and process resource usage on the command span (`cli.process.peak_rss_bytes`, `cli.process.cpu_time_ms`), and build footprint on `cli.session.started` (`cli.binary.size_bytes`, `cli.startup.duration_ms`), and the environment of a session on `cli.session.started` (`cli.shell`, `cli.terminal`, `cli.stdout.is_tty`, `cli.runtime.name`/`version`, `cli.config.customized_count`, `cli.auth.state`; `GET /v1/metrics/session-environment`)., and the nearest known command to a mistyped one on `cli.command.unknown` (`cli.command.suggestion`; see "Unknown commands"; the event itself is accepted at `anonymous` as a bare count). |
 | `full` | Error diagnostics (`cli.error.message`/`stacktrace`), the full allowlisted attribute set for allowed events. |
 | `optin_plus` | Fields marked `sensitive: true` explicitly: `cli.args.raw`, `cli.env.vars`, `cli.host.name`, `cli.user.name`, `cli.path.raw`. Only accepted if **both** the tenant's ceiling is `optin_plus` and the record itself declares it. |
@@ -128,6 +128,17 @@ dropped.
 ran with their default. Together they are every flag of the run. Neither
 carries a value, not even a default one: a default can be computed on the
 user's machine (a home directory, an environment variable).
+
+## Outcome (`cli.command.outcome`)
+
+A non-zero exit code is not always a failure: a vulnerability scanner or a
+linter uses it to say it found something. The server can't tell, since the
+same code can also mean the tool broke, so the CLI declares it: `success` or
+`failure`, on the `cli.command.*` span and on `cli.command.completed`.
+
+Without it the exit code decides, non-zero being a failure. The outcome feeds
+the error rate, retries, repeated failures and an install's first success. The
+exit code is always stored and reported as sent.
 
 ## Steps (`cli.step.*` spans)
 

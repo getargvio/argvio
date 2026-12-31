@@ -34,6 +34,7 @@ type TraceSpan struct {
 	StatusMessage *string         `json:"status_message,omitempty"`
 	CommandName   *string         `json:"command_name,omitempty"`
 	ExitCode      *int32          `json:"exit_code,omitempty"`
+	Outcome       *string         `json:"outcome,omitempty"` // declared by the CLI; nil = the exit code decides
 	CLIVersion    *string         `json:"cli_version,omitempty"`
 	OS            *string         `json:"os,omitempty"`
 	Arch          *string         `json:"arch,omitempty"`
@@ -75,7 +76,7 @@ type TraceDetail struct {
 func (q *QueryBuilder) GetTrace(ctx context.Context, scope TenantScope, traceID string) (*TraceDetail, error) {
 	spanRows, err := q.pool.Query(ctx, `
 SELECT span_id, parent_span_id, span_name, span_kind, start_time, end_time, duration_ms,
-       status_code, status_message, command_name, exit_code, cli_version, os, arch, is_ci,
+       status_code, status_message, command_name, exit_code, outcome, cli_version, os, arch, is_ci,
        consent_tier, peak_rss_bytes, cpu_time_ms, scope_name, scope_version,
        resource_attributes, span_attributes
 FROM traces
@@ -91,7 +92,7 @@ LIMIT $3`, scope.tenantID, traceID, maxTraceSpans)
 	for spanRows.Next() {
 		var s TraceSpan
 		if err := spanRows.Scan(&s.SpanID, &s.ParentSpanID, &s.SpanName, &s.SpanKind, &s.StartTime, &s.EndTime,
-			&s.DurationMs, &s.StatusCode, &s.StatusMessage, &s.CommandName, &s.ExitCode, &s.CLIVersion,
+			&s.DurationMs, &s.StatusCode, &s.StatusMessage, &s.CommandName, &s.ExitCode, &s.Outcome, &s.CLIVersion,
 			&s.OS, &s.Arch, &s.IsCI, &s.ConsentTier, &s.PeakRSSBytes, &s.CPUTimeMs, &s.ScopeName,
 			&s.ScopeVersion, &s.Resource, &s.Attributes); err != nil {
 			return nil, fmt.Errorf("storage: scan trace span: %w", err)

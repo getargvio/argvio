@@ -107,6 +107,7 @@ type promoted struct {
 	Arch        *string
 	CommandName *string
 	ExitCode    *int32
+	Outcome     *string
 	IsCI        *bool
 }
 
@@ -117,6 +118,7 @@ func popPromoted(kept map[string]any) promoted {
 		Arch:        popStr(kept, "cli.arch"),
 		CommandName: popStr(kept, "cli.command.name"),
 		ExitCode:    popInt32(kept, "cli.command.exit_code"),
+		Outcome:     popStr(kept, "cli.command.outcome"),
 		IsCI:        popBool(kept, "cli.is_ci"),
 	}
 }

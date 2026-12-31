@@ -191,6 +191,7 @@ type TraceSummary struct {
 	StatusMessage *string   `json:"status_message,omitempty"`
 	CommandName   *string   `json:"command_name,omitempty"`
 	ExitCode      *int32    `json:"exit_code,omitempty"`
+	Outcome       *string   `json:"outcome,omitempty"` // declared by the CLI; nil = the exit code decides
 	CLIVersion    *string   `json:"cli_version,omitempty"`
 	OS            *string   `json:"os,omitempty"`
 	Arch          *string   `json:"arch,omitempty"`
@@ -241,7 +242,7 @@ func (q *QueryBuilder) ListTraces(ctx context.Context, scope TenantScope, f Filt
 
 	sql := fmt.Sprintf(`
 SELECT time, trace_id, span_id, span_name, duration_ms, status_code, status_message,
-       command_name, exit_code, cli_version, os, arch, is_ci, consent_tier,
+       command_name, exit_code, outcome, cli_version, os, arch, is_ci, consent_tier,
        peak_rss_bytes, cpu_time_ms
 FROM traces
 WHERE %s
@@ -258,7 +259,7 @@ LIMIT %s OFFSET %s`, pb.where(), limitPh, offsetPh)
 	for rows.Next() {
 		var r TraceSummary
 		if err := rows.Scan(&r.Time, &r.TraceID, &r.SpanID, &r.SpanName, &r.DurationMs, &r.StatusCode, &r.StatusMessage,
-			&r.CommandName, &r.ExitCode, &r.CLIVersion, &r.OS, &r.Arch, &r.IsCI, &r.ConsentTier,
+			&r.CommandName, &r.ExitCode, &r.Outcome, &r.CLIVersion, &r.OS, &r.Arch, &r.IsCI, &r.ConsentTier,
 			&r.PeakRSSBytes, &r.CPUTimeMs); err != nil {
 			return nil, fmt.Errorf("storage: scan trace: %w", err)
 		}
@@ -360,6 +361,14 @@ func commandStatsPredicates(scope TenantScope, f Filters) *predicateBuilder {
 	return pb
 }
 
+// correctedCommandStats are the views over the command-stats rollups to sum
+// error_count from: they apply the outcomes CLIs declared, which the rollups
+// themselves ignore (migration 0028).
+var correctedCommandStats = map[string]string{
+	caggCommandStatsHourly: "command_stats_hourly",
+	caggCommandStatsDaily:  "command_stats_daily",
+}
+
 type commandStatRow struct {
 	Bucket          time.Time
 	CommandName     string
@@ -394,7 +403,7 @@ FROM %s
 WHERE %s
 GROUP BY 1, 2
 ORDER BY 1 ASC, 2 ASC
-LIMIT %s OFFSET %s`, bucketExpr, table, pb.where(), limitPh, offsetPh)
+LIMIT %s OFFSET %s`, bucketExpr, correctedCommandStats[table], pb.where(), limitPh, offsetPh)
 
 	rows, err := q.pool.Query(ctx, sql, pb.args...)
 	if err != nil {

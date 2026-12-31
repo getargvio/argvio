@@ -39,7 +39,7 @@ const (
 var traceColumns = []string{
 	colTime, colTenantID, "trace_id", "span_id", "parent_span_id", "span_name", "span_kind",
 	"start_time", "end_time", "duration_ms", "status_code", "status_message",
-	colCLIVersion, "os", colArch, colCommandName, colExitCode, colIsCI, colConsentTier,
+	colCLIVersion, "os", colArch, colCommandName, colExitCode, "outcome", colIsCI, colConsentTier,
 	"peak_rss_bytes", "cpu_time_ms",
 	colScopeName, colScopeVersion, colResourceAttributes, "span_attributes",
 }
@@ -56,7 +56,7 @@ func (w *Writer) InsertTraces(ctx context.Context, rows []TraceRow) (int64, erro
 		return []any{
 			r.Time, r.TenantID, r.TraceID, r.SpanID, r.ParentSpanID, r.SpanName, r.SpanKind,
 			r.StartTime, r.EndTime, r.DurationMs, r.StatusCode, r.StatusMessage,
-			r.CLIVersion, r.OS, r.Arch, r.CommandName, r.ExitCode, r.IsCI, r.ConsentTier,
+			r.CLIVersion, r.OS, r.Arch, r.CommandName, r.ExitCode, r.Outcome, r.IsCI, r.ConsentTier,
 			r.PeakRSSBytes, r.CPUTimeMs,
 			r.ScopeName, r.ScopeVersion, r.ResourceAttributes.json(), r.SpanAttributes.json(),
 		}, nil
@@ -70,7 +70,7 @@ func (w *Writer) InsertTraces(ctx context.Context, rows []TraceRow) (int64, erro
 
 var logColumns = []string{
 	colTime, colTenantID, "trace_id", "span_id", "severity_number", "severity_text", "event_name", "body",
-	colCLIVersion, "os", colArch, colCommandName, colExitCode, colIsCI, colConsentTier,
+	colCLIVersion, "os", colArch, colCommandName, colExitCode, "outcome", colIsCI, colConsentTier,
 	"binary_size_bytes", "startup_ms", "error_fingerprint",
 	colScopeName, colScopeVersion, colResourceAttributes, "log_attributes",
 }
@@ -83,7 +83,7 @@ func (w *Writer) InsertLogs(ctx context.Context, rows []LogRow) (int64, error) {
 		r := rows[i]
 		return []any{
 			r.Time, r.TenantID, r.TraceID, r.SpanID, r.SeverityNumber, r.SeverityText, r.EventName, r.Body,
-			r.CLIVersion, r.OS, r.Arch, r.CommandName, r.ExitCode, r.IsCI, r.ConsentTier,
+			r.CLIVersion, r.OS, r.Arch, r.CommandName, r.ExitCode, r.Outcome, r.IsCI, r.ConsentTier,
 			r.BinarySizeBytes, r.StartupMs, r.ErrorFingerprint,
 			r.ScopeName, r.ScopeVersion, r.ResourceAttributes.json(), r.LogAttributes.json(),
 		}, nil
